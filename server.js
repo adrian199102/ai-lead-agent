@@ -51,7 +51,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
     const {widget_id,token,event_key,message}=request.body
     if(!message.trim()) return reply.code(400).send({error:'Invalid message'})
     try{
-      const result=await orchestrateConversation({widgetId:widget_id,tokenHash:createHash('sha256').update(token).digest('hex'),eventKey:event_key,message},{store:createConversationStore(db)})
+      const result=await orchestrateConversation({widgetId:widget_id,tokenHash:createHash('sha256').update(token).digest('hex'),eventKey:event_key,message},{store:createConversationStore(db),guardrailsEnabled:env.ICE_GUARDRAILS_ENABLED==='true'})
       if(result.status==='busy') return reply.code(429).send({error:'Message processing; retry shortly'})
       return reply.header('Cache-Control','no-store').send({result:{out_lead_id:result.leadId,out_reply:result.reply,out_completeness:result.completeness,out_next_action:result.nextAction}})
     }catch(error){
