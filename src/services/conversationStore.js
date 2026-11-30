@@ -23,7 +23,8 @@ export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now}
  async commit(id,result){
   const turn=pending.get(id)
   if(!turn) throw new Error('Unknown reservation')
-  const saved=await rpc('complete_conversation_turn',{p_lease_id:id,p_message:turn.message,p_reply:result.reply,p_budget:result.budget??null,p_timeline:result.timeline??null,p_input_tokens:result.usage?.prompt_tokens??null,p_output_tokens:result.usage?.completion_tokens??null,p_processing_time_ms:Math.max(0,Math.round(clock()-turn.started)),p_model:model,p_requires_human_review:result.requiresHumanReview===true})
+  const args={p_lease_id:id,p_message:turn.message,p_reply:result.reply,p_budget:result.budget??null,p_timeline:result.timeline??null,p_input_tokens:result.usage?.prompt_tokens??null,p_output_tokens:result.usage?.completion_tokens??null,p_processing_time_ms:Math.max(0,Math.round(clock()-turn.started)),p_model:result.denialReason?null:model,p_requires_human_review:result.requiresHumanReview===true}
+  const saved=result.guarded===true?await rpc('complete_guarded_ice_turn',{...args,p_productive:result.productive===true,p_fallback:result.fallback===true,p_denial_reason:result.denialReason??null}):await rpc('complete_conversation_turn',args)
   pending.delete(id)
   return saved
  },
