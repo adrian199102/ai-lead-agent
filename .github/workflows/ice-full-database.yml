@@ -40,6 +40,8 @@ jobs:
           SQL
           psql -v ON_ERROR_STOP=1 -f supabase/tests/baseline.sql
           for file in supabase/migrations/*.sql; do
+            # Replay only timestamped migrations from the actual Supabase history.
+            [[ $(basename "$file") =~ ^[0-9]{14}_.*\.sql$ ]] || continue
             echo "Applying $file"
             psql -v ON_ERROR_STOP=1 -f "$file"
           done
