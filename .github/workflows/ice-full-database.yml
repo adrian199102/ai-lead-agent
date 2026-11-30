@@ -126,6 +126,7 @@ jobs:
             lead=$(q "select complete_guarded_ice_turn('$lease','Initial inquiry','QA','5000','2 months',100,20,10,'qa',false,true,false,null)->>'leadId'")
             # Seed finalized state directly; human review authorization is tested separately.
             q "update qualification_assessments set qualification_decision='$decision',next_action='complete' where lead_id='$lead'; update leads set stage='$decision' where id='$lead'"
+            sleep 1.1
             lease=$(q "select reserve_conversation_turn('$w','$h','final-human-002','Human please')->>'id'")
             [[ $(q "select reserve_ice_model_attempt('$lease',1000)->>'allow'") == true ]]
             result=$(q "select complete_guarded_ice_turn('$lease','Human please','QA',null,null,100,20,10,'qa',true,true,false,null)")
@@ -134,6 +135,7 @@ jobs:
             [[ $(q "select qualification_decision||':'||next_action from qualification_assessments where lead_id='$lead' and policy_version=1") == "$decision:complete" ]]
             [[ $(q "select stage from leads where id='$lead'") == "$decision" ]]
             [[ $(q "select count(*) from human_follow_ups where lead_id='$lead'") == 0 ]]
+            sleep 1.1
             lease=$(q "select reserve_conversation_turn('$w','$h','final-stop-003','Again')->>'id'")
             [[ $(q "select reserve_ice_model_attempt('$lease',100)->>'reason'") == completed ]]
             [[ $(q "select ice_attempts||':'||ice_accounted_tokens from website_chat_sessions where id='$s'") == 2:240 ]]
