@@ -262,3 +262,35 @@ jobs:
           grep -q 'Recovery request limit reached' /tmp/pwd-second.log
           [[ $(q "select count(*) from public.password_reset_requests where target_id='$g'") == 1 ]]
           echo "Concurrent password recovery regression passed"
+
+      - name: Self-service recovery quota regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/self_service_recovery_limits.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          set local role service_role;
+          do $qa$
+          begin
+           for i in 1..100 loop
+           if not public.admit_self_service_recovery(lpad(i::text,64,'a'),lpad(i::text,64,'b')) then raise exception 'Early global denial %',i; end if;
+           end loop;
+           if public.admit_self_service_recovery(repeat('c',64),repeat('d',64)) then raise exception 'Global bypass'; end if;
+           if (select count(*) from public.self_service_recovery_limits)<>201 then raise exception 'Unexpected storage count'; end if;
+           update public.self_service_recovery_limits set window_start=clock_timestamp()-interval '61 minutes';
+           if not public.admit_self_service_recovery(repeat('c',64),repeat('d',64)) then raise exception 'Global expiry failed'; end if;
+           if (select count(*) from public.self_service_recovery_limits)<>3 then raise exception 'Cleanup failed'; end if;
+           if public.admit_self_service_recovery(repeat('c',64),repeat('e',64)) then raise exception 'Email cooldown bypass'; end if;
+           update public.self_service_recovery_limits set window_start=clock_timestamp()-interval '6 minutes' where scope='email';
+           if not public.admit_self_service_recovery(repeat('c',64),repeat('e',64)) then raise exception 'Email expiry failed'; end if;
+           for i in 1..4 loop
+           if not public.admit_self_service_recovery(lpad(i::text,64,'f'),repeat('e',64)) then raise exception 'Early IP denial'; end if;
+           end loop;
+           if public.admit_self_service_recovery(repeat('1',64),repeat('e',64)) then raise exception 'IP bypass'; end if;
+           update public.self_service_recovery_limits set window_start=clock_timestamp()-interval '16 minutes' where scope='ip';
+           if not public.admit_self_service_recovery(repeat('1',64),repeat('e',64)) then raise exception 'IP expiry failed'; end if;
+          end $qa$;
+          reset role;
+          rollback;
+          SQL
