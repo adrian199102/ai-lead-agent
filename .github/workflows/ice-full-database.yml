@@ -294,3 +294,42 @@ jobs:
           reset role;
           rollback;
           SQL
+
+      - name: Concurrent self-service recovery admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          race(){
+            local first_call="$1" second_call="$2" first second blocked=0
+            PGAPPNAME=self-recovery-first psql -X -qAt -v ON_ERROR_STOP=1 -c "begin; set local role service_role; $first_call; select pg_sleep(5); commit" >/tmp/self-first.log 2>&1 &
+            first=$!
+            for i in {1..40}; do
+              [[ $(q "select count(*) from pg_stat_activity where application_name='self-recovery-first' and wait_event='PgSleep'") == 1 ]] && break
+              sleep .1
+            done
+            [[ $(q "select count(*) from pg_stat_activity where application_name='self-recovery-first' and wait_event='PgSleep'") == 1 ]]
+            PGAPPNAME=self-recovery-second psql -X -qAt -v ON_ERROR_STOP=1 -c "begin; set local role service_role; $second_call; commit" >/tmp/self-second.log 2>&1 &
+            second=$!
+            for i in {1..30}; do
+              if [[ $(q "select count(*) from pg_stat_activity where application_name='self-recovery-second' and cardinality(pg_blocking_pids(pid))>0") == 1 ]]; then blocked=1; break; fi
+              sleep .1
+            done
+            wait "$first"
+            wait "$second"
+            [[ "$blocked" == 1 ]]
+            grep -qx t /tmp/self-first.log
+            grep -qx f /tmp/self-second.log
+          }
+          q "truncate public.self_service_recovery_limits"
+          race "select public.admit_self_service_recovery(repeat('a',64),repeat('b',64))" "select public.admit_self_service_recovery(repeat('a',64),repeat('c',64))"
+          [[ $(q "select attempts from public.self_service_recovery_limits where scope='global'") == 1 ]]
+          q "truncate public.self_service_recovery_limits"
+          q "insert into public.self_service_recovery_limits values('ip',repeat('b',64),clock_timestamp(),4)"
+          race "select public.admit_self_service_recovery(repeat('a',64),repeat('b',64))" "select public.admit_self_service_recovery(repeat('c',64),repeat('b',64))"
+          [[ $(q "select attempts from public.self_service_recovery_limits where scope='ip'") == 5 ]]
+          q "truncate public.self_service_recovery_limits"
+          q "insert into public.self_service_recovery_limits values('global',repeat('0',64),clock_timestamp(),99)"
+          race "select public.admit_self_service_recovery(repeat('a',64),repeat('b',64))" "select public.admit_self_service_recovery(repeat('c',64),repeat('d',64))"
+          [[ $(q "select attempts from public.self_service_recovery_limits where scope='global'") == 100 ]]
+          echo "Three concurrent self-service recovery scenarios passed"
