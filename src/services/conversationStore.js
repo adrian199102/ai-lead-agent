@@ -16,6 +16,10 @@ export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now}
   if(!pending.has(id)) throw new Error('Unknown reservation')
   return rpc('get_conversation_context',{p_lease_id:id})
  },
+ async authorizeModel(id,tokens){
+  if(!pending.has(id)) throw new Error('Unknown reservation')
+  return rpc('reserve_ice_model_attempt',{p_lease_id:id,p_tokens:tokens})
+ },
  async commit(id,result){
   const turn=pending.get(id)
   if(!turn) throw new Error('Unknown reservation')
