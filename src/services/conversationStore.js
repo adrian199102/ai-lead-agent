@@ -1,5 +1,5 @@
 // Create a fresh store for each request; never share it across requests.
-export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now}={}) {
+export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now,guardrailsEnabled=false}={}) {
  const pending=new Map()
  async function rpc(name,args){
   const {data,error}=await db.rpc(name,args)
@@ -8,7 +8,7 @@ export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now}
  }
  return {
  async reserve({widgetId,tokenHash,eventKey,message}){
-  const result=await rpc('reserve_conversation_turn',{p_widget_id:widgetId,p_token_hash:tokenHash,p_event_key:eventKey,p_message:message})
+  const result=await rpc(guardrailsEnabled?'reserve_guarded_conversation_turn':'reserve_conversation_turn',{p_widget_id:widgetId,p_token_hash:tokenHash,p_event_key:eventKey,p_message:message})
   if(result?.status==='reserved') pending.set(result.id,{message,started:clock()})
   return result
  },
