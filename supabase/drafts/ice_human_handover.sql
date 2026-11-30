@@ -40,7 +40,7 @@ begin
      insert into public.human_follow_ups(business_id,lead_id,question,creation_source,assigned_to) values(s.business_id,s.lead_id,left(trim(p_message),2000),'ice',owner_id) returning * into f;
      insert into public.human_follow_up_events(follow_up_id,business_id,lead_id,actor_source,action,note) values(f.id,s.business_id,s.lead_id,'ice','assign',case when owner_id is null then 'Automatically queued by ICE; no workspace owner available' else 'Automatically queued by ICE; assigned to workspace owner' end);
    elsif f.status='resolved' then
-     update public.human_follow_ups set status='open',assigned_to=owner_id,question=left(trim(p_message),2000),response=null,resolved_by=null,resolved_at=null,updated_at=now() where id=f.id returning * into f;
+     update public.human_follow_ups set status='open',assigned_to=owner_id,question=left(trim(p_message),2000),response=null,resolved_by=null,resolved_at=null,due_at=null,updated_at=now() where id=f.id returning * into f;
      insert into public.human_follow_up_events(follow_up_id,business_id,lead_id,actor_source,action,note) values(f.id,s.business_id,s.lead_id,'ice','reopen',case when owner_id is null then 'ICE reopened follow-up; no workspace owner available' else 'ICE reopened follow-up; assigned to workspace owner' end);
    end if;
    final_reply:='I have recorded your request for human follow-up. Your conversation details are available for review. I cannot confirm a response time.';
@@ -52,7 +52,7 @@ begin
    update public.qualification_assessments set next_action=next_step where business_id=s.business_id and lead_id=s.lead_id and policy_version=1;
    update public.leads set stage='needs_info' where business_id=s.business_id and id=s.lead_id;
  end if;
- update public.messages set channel='website',external_message_id=t.event_key where id=inbound_id and business_id=s.business_id and lead_id=s.lead_id;
+ update public.messages set channel='website',external_message_id=event_id where id=inbound_id and business_id=s.business_id and lead_id=s.lead_id;
  insert into public.messages(business_id,lead_id,direction,message,channel) values(s.business_id,s.lead_id,'outbound',final_reply,'website') returning id into outbound_id;
  insert into public.lead_outbound_replies(inbound_message_id,outbound_message_id,business_id,lead_id,next_action) values(inbound_id,outbound_id,s.business_id,s.lead_id,next_step);
  update public.leads set message_count=coalesce(message_count,0)+1 where id=s.lead_id and business_id=s.business_id;
