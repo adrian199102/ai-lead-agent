@@ -5,6 +5,8 @@ import Link from 'next/link'
 export default function ResetPassword(){
  const client=useRef<SupabaseClient|null>(null)
  const started=useRef(false)
+ const token=useRef<string|null>(null)
+ const [canVerify,setCanVerify]=useState(false)
  const [ready,setReady]=useState(false)
  const [busy,setBusy]=useState(false)
  const [done,setDone]=useState(false)
@@ -14,18 +16,26 @@ export default function ResetPassword(){
  useEffect(()=>{
   if(started.current)return
   started.current=true
-  const params=new URLSearchParams(window.location.hash.slice(1))
+  const params=new URLSearchParams(window.location.search)
   window.history.replaceState(null,'',window.location.pathname)
-  const access=params.get('access_token'),refresh=params.get('refresh_token')
+  const hash=params.get('token_hash')
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-  if(params.get('type')!=='recovery'||!access||!refresh||!url||!key){setNotice('Invalid or expired recovery link. Request a new link.');return}
+  if(!hash||hash.length>512||! /^[a-zA-Z0-9_-]+$/.test(hash)||!url||!key){setNotice('Invalid or expired recovery link. Request a new link.');return}
   const recovery=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,flowType:'implicit',storageKey:'isolated-password-recovery'}})
   client.current=recovery
-  void recovery.auth.setSession({access_token:access,refresh_token:refresh}).then(({data,error})=>{
+  token.current=hash
+  setCanVerify(true);setNotice('Confirm your recovery request to continue.')
+ },[])
+ async function verify(){
+  if(!token.current||!client.current||busy)return
+  setBusy(true)
+  try{
+   const {data,error}=await client.current.auth.verifyOtp({token_hash:token.current,type:'recovery'})
    if(error||!data.session){setNotice('Invalid or expired recovery link. Request a new link.');return}
    setReady(true);setNotice('')
-  }).catch(()=>setNotice('Recovery unavailable. Request a new link.'))
- },[])
+  }catch{setNotice('Recovery unavailable. Request a new link.')}
+  finally{token.current=null;setCanVerify(false);setBusy(false)}
+ }
  async function submit(e:React.FormEvent<HTMLFormElement>){
   e.preventDefault()
   if(!ready||busy||!client.current)return
@@ -40,5 +50,5 @@ export default function ResetPassword(){
   }catch{setNotice('Unable to confirm recovery outcome. Try signing in or request a new link.')}
   finally{setBusy(false)}
  }
- return <main className="flex min-h-screen items-center justify-center p-6"><div className="w-full max-w-md rounded-3xl border bg-white p-9 shadow-xl"><h1 className="text-2xl font-bold">Reset password</h1>{notice&&<p role="status" className="mt-4 text-sm">{notice}</p>}{ready&&!done&&<form onSubmit={submit} className="mt-6 flex flex-col gap-4"><label>New password<input className="block w-full" type="password" autoComplete="new-password" minLength={12} required value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></label><label>Confirm password<input className="block w-full" type="password" autoComplete="new-password" minLength={12} required value={confirm} onChange={e=>setConfirm(e.target.value)} disabled={busy}/></label><button disabled={busy} className="rounded-xl bg-indigo-600 p-3 text-white">{busy?'Updating…':'Update password'}</button></form>}<Link className="mt-6 inline-block text-indigo-600" href="/login">Return to sign in</Link></div></main>
+ return <main className="flex min-h-screen items-center justify-center p-6"><div className="w-full max-w-md rounded-3xl border bg-white p-9 shadow-xl"><h1 className="text-2xl font-bold">Reset password</h1>{notice&&<p role="status" className="mt-4 text-sm">{notice}</p>}{canVerify&&<button type="button" disabled={busy} onClick={verify} className="mt-6 block rounded-xl bg-indigo-600 p-3 text-white">{busy?'Verifying…':'Continue password reset'}</button>}{ready&&!done&&<form onSubmit={submit} className="mt-6 flex flex-col gap-4"><label>New password<input className="block w-full" type="password" autoComplete="new-password" minLength={12} required value={password} onChange={e=>setPassword(e.target.value)} disabled={busy}/></label><label>Confirm password<input className="block w-full" type="password" autoComplete="new-password" minLength={12} required value={confirm} onChange={e=>setConfirm(e.target.value)} disabled={busy}/></label><button disabled={busy} className="rounded-xl bg-indigo-600 p-3 text-white">{busy?'Updating…':'Update password'}</button></form>}<Link className="mt-6 inline-block text-indigo-600" href="/login">Return to sign in</Link></div></main>
 }
