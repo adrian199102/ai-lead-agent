@@ -39,11 +39,35 @@ jobs:
           create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
           SQL
           psql -v ON_ERROR_STOP=1 -f supabase/tests/baseline.sql
-          for file in supabase/migrations/*.sql; do
-            # Replay only timestamped migrations from the actual Supabase history.
-            [[ $(basename "$file") =~ ^[0-9]{14}_.*\.sql$ ]] || continue
-            echo "Applying $file"
-            psql -v ON_ERROR_STOP=1 -f "$file"
+          # Exact applied migration history, excluding superseded development copies.
+          for migration in \
+            20261122122328_secure_existing_tables_and_tenant_foundation.sql \
+            20261122122436_transactional_qualified_lead_rpc.sql \
+            20261122122636_tenant_scoped_read_policies.sql \
+            20261123114232_workspace_invitation_roles.sql \
+            20261123121120_workspace_member_management_rbac.sql \
+            20261123123933_phase2_qualification_policy_and_assessment_history.sql \
+            20261123124000_phase2_owner_admin_qualification_rule_configuration.sql \
+            20261124115224_append_inbound_lead_message.sql \
+            20261124120316_append_and_assess_inbound_message.sql \
+            20261124122111_automated_conversation_responses.sql \
+            20261124124250_workspace_conversation_message_reads.sql \
+            20261124124950_human_qualification_review.sql \
+            20261124125050_human_review_assessment_statuses.sql \
+            20261124130658_human_follow_up_management.sql \
+            20261124133139_workspace_currency_settings.sql \
+            20261125110719_shared_messaging_channel_metadata.sql \
+            20261125110954_website_chat_secure_sessions.sql \
+            20261125111007_website_chat_first_reply_and_replay.sql \
+            20261125111017_website_chat_session_throttle.sql \
+            20261125111108_website_chat_owner_settings_policies.sql \
+            20261125114304_website_chat_contact_preferences_and_consent.sql \
+            20261125121655_conversation_turns_foundation.sql \
+            20261125121837_conversation_reservation_context_release.sql \
+            20261125121954_complete_conversation_turn.sql \
+            20261125122532_business_knowledge_context.sql; do
+            echo "Applying $migration"
+            psql -v ON_ERROR_STOP=1 -f "supabase/migrations/$migration"
           done
           for name in ice_guardrail_state ice_human_handover ice_guarded_completion ice_monitoring; do
             psql -v ON_ERROR_STOP=1 -f "supabase/drafts/$name.sql"
