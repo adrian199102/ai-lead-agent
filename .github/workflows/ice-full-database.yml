@@ -160,3 +160,37 @@ jobs:
             [[ $(q "select qualification_decision||':'||next_action from qualification_assessments where lead_id='$lead' and policy_version=1") == "$decision:complete" ]]
             echo "Finalized $decision and closed-session regression passed"
           done
+      - name: Protected widget protocol regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/ice_protocol_gate.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $qa$
+          declare b uuid; w uuid; s uuid; l uuid; h text:=repeat('c',64); r jsonb;
+          begin
+           insert into public.businesses(name) values('Protocol QA') returning id into b;
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id into s;
+           l:=(public.reserve_conversation_turn(w,h,'legacy-001','Hello')->>'id')::uuid;
+           perform public.get_conversation_context(l);
+           update public.website_chat_widgets set ice_guardrails_required=true where id=w;
+           begin perform public.get_conversation_context(l); raise exception 'Legacy context accepted'; exception when insufficient_privilege then null; end;
+           begin perform public.complete_conversation_turn(l,'Hello','QA'); raise exception 'Legacy completion accepted'; exception when insufficient_privilege then null; end;
+           perform public.release_conversation_turn(l);
+           begin perform public.reserve_conversation_turn(w,h,'legacy-002','Hello'); raise exception 'Legacy reserve accepted'; exception when insufficient_privilege then null; end;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'guarded-001','Human please')->>'id')::uuid;
+           perform public.get_conversation_context(l);
+           begin perform public.complete_conversation_turn(l,'Human please','QA'); raise exception 'Guarded lease legacy completion accepted'; exception when insufficient_privilege then null; end;
+           if public.reserve_ice_model_attempt(l,1000)->>'allow' is distinct from 'true' then raise exception 'Authorization failed'; end if;
+           r:=public.complete_guarded_ice_turn(l,'Human please','QA',null,null,100,20,10,'qa',true,true,false,null);
+           if r->>'iceStatus' is distinct from 'human_follow_up' then raise exception 'Handover failed'; end if;
+           if public.reserve_conversation_turn(w,h,'guarded-001','Human please')->'result' is distinct from r then raise exception 'Replay mismatch'; end if;
+           update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'guarded-002','Again')->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,100)->>'reason' is distinct from 'human_follow_up' then raise exception 'Suspension failed'; end if;
+           perform public.complete_guarded_ice_turn(l,'Again','QA',null,null,null,null,null,null,false,false,false,'human_follow_up');
+           if (select count(*) from public.human_follow_ups where business_id=b)<>1 then raise exception 'Duplicate followup'; end if;
+          end $qa$;
+          SQL
+          echo "Protected widget protocol regression passed"
