@@ -14,9 +14,10 @@ alter table public.conversation_turns
  add column ice_denial_lease uuid,
  add column ice_denial_reason text,
  add constraint ice_reservation_pair_check check ((ice_reserved_tokens is null)=(ice_attempt_lease is null));
--- Charge historical completed usage; missing usage is conservatively charged the entire allowance.
+-- Charge historical turns including ambiguous failed or processing attempts.
+-- Missing usage is conservatively charged the entire allowance.
 update public.website_chat_sessions s set ice_attempts=a.attempts,ice_accounted_tokens=a.tokens
-from (select session_id,business_id,count(*)::integer as attempts,sum(case when input_tokens is null or output_tokens is null then 7000::bigint else input_tokens::bigint+output_tokens end) as tokens from public.conversation_turns where status='completed' group by session_id,business_id) a
+from (select session_id,business_id,count(*)::integer as attempts,sum(case when input_tokens is null or output_tokens is null then 7000::bigint else input_tokens::bigint+output_tokens end) as tokens from public.conversation_turns group by session_id,business_id) a
 where s.id=a.session_id and s.business_id=a.business_id;
 -- A reservation is charged durably before dispatch. No refunds on ambiguous failures.
 -- A second call with the same lease must never authorize another model dispatch.
