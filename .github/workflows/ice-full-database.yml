@@ -65,7 +65,8 @@ jobs:
             20261125121655_conversation_turns_foundation.sql \
             20261125121837_conversation_reservation_context_release.sql \
             20261125121954_complete_conversation_turn.sql \
-            20261125122532_business_knowledge_context.sql; do
+            20261125122532_business_knowledge_context.sql \
+            20261130023041_workspace_rbac_security_hardening.sql; do
             echo "Applying $migration"
             psql -v ON_ERROR_STOP=1 -f "supabase/migrations/$migration"
           done
