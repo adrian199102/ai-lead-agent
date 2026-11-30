@@ -1,0 +1,91 @@
+name: ICE reservation concurrency
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reservation-races:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: ice_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local-ci-only
+      PGDATABASE: ice_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create isolated reservation fixtures
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon; create role authenticated; create role service_role;
+          create schema extensions;
+          create extension pgcrypto with schema extensions;
+          create table businesses(id uuid primary key);
+          create table website_chat_widgets(id uuid primary key,business_id uuid not null,enabled boolean not null);
+          create table website_chat_sessions(id uuid primary key,business_id uuid not null,widget_id uuid not null,token_hash text not null,expires_at timestamptz not null,contact_consent boolean not null,message_count integer default 0,last_message_at timestamptz,lead_id uuid);
+          create table messages(id uuid primary key,business_id uuid,lead_id uuid,direction text,message text,created_at timestamptz);
+          create table lead_state(business_id uuid,lead_id uuid,budget text,timeline text);
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261125121655_conversation_turns_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261125121837_conversation_reservation_context_release.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/ice_guardrail_state.sql
+      - name: Run independent connection races
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          b=10000000-0000-0000-0000-000000000001
+          w=20000000-0000-0000-0000-000000000001
+          s=30000000-0000-0000-0000-000000000001
+          h=$(printf 'a%.0s' {1..64})
+          q "insert into businesses values('$b'); insert into website_chat_widgets values('$w','$b',true); insert into website_chat_sessions(id,business_id,widget_id,token_hash,expires_at,contact_consent) values('$s','$b','$w','$h',now()+interval '10 minutes',true)"
+          race(){
+            local first="$1" second="$2"
+            q "begin; $first; select pg_sleep(4); commit" > /tmp/ice-a &
+            local a=$!
+            # Wait until the first connection is sleeping while holding its locks.
+            local ready=0
+            for i in {1..50}; do
+              if [[ $(q "select count(*) from pg_stat_activity where pid<>pg_backend_pid() and wait_event='PgSleep' and query like '%select pg_sleep(4)%'") -ge 1 ]]; then ready=1; break; fi
+              sleep .05
+            done
+            [[ $ready == 1 ]]
+            q "$second" > /tmp/ice-b &
+            local c=$!
+            local blocked=0
+            for i in {1..50}; do
+              if [[ $(q "select count(*) from pg_stat_activity where cardinality(pg_blocking_pids(pid))>0") -ge 1 ]]; then blocked=1; break; fi
+              sleep .05
+            done
+            wait "$a"; wait "$c"
+            [[ $blocked == 1 ]]
+          }
+          for second in race-event-001 race-event-002; do
+            race "select reserve_conversation_turn('$w','$h','race-event-001','Hello')" "select reserve_conversation_turn('$w','$h','$second','Hello')"
+            grep -q '"status": "reserved"' /tmp/ice-a
+            grep -q '"status": "busy"' /tmp/ice-b
+            [[ $(q "select count(*) from conversation_turns where status='processing'") == 1 ]]
+            q "update conversation_turns set status='failed'"
+          done
+          lease=$(q "select reserve_conversation_turn('$w','$h','race-token-001','Hello')->>'id'")
+          race "select reserve_ice_model_attempt('$lease',4000)" "select reserve_ice_model_attempt('$lease',4000)"
+          grep -q '"allow": true' /tmp/ice-a
+          grep -q '"reason": "already_reserved"' /tmp/ice-b
+          [[ $(q "select ice_attempts||':'||ice_accounted_tokens from website_chat_sessions where id='$s'") == 1:4000 ]]
+          q "select release_conversation_turn('$lease')"
+          lease=$(q "select reserve_conversation_turn('$w','$h','race-token-002','Hello')->>'id'")
+          [[ $(q "select reserve_ice_model_attempt('$lease',4000)->>'reason'") == token_limit ]]
+          echo "Reservation races passed with observed lock contention"
