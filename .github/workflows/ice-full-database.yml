@@ -198,6 +198,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Mirror existing hosted Supabase service-role membership privileges in CI only.
+          psql -v ON_ERROR_STOP=1 -c 'grant select, update on public.business_memberships to service_role'
           psql -v ON_ERROR_STOP=1 -f supabase/drafts/password_reset_authorization.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
