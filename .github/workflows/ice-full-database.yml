@@ -140,5 +140,23 @@ jobs:
             lease=$(q "select reserve_conversation_turn('$w','$h','final-stop-003','Again')->>'id'")
             [[ $(q "select reserve_ice_model_attempt('$lease',100)->>'reason'") == completed ]]
             [[ $(q "select ice_attempts||':'||ice_accounted_tokens from website_chat_sessions where id='$s'") == 2:240 ]]
-            echo "Finalized $decision regression passed"
+            before=$(q "select count(*) from messages where lead_id='$lead'")
+            if q "select complete_guarded_ice_turn('$lease','Again','QA',null,null,null,null,null,null,false,false,false,'blocked')" >/dev/null 2>&1; then echo "Forged denial accepted"; exit 1; fi
+            closed=$(q "select complete_guarded_ice_turn('$lease','Again','QA',null,null,null,null,null,null,false,false,false,'completed')")
+            grep -q '"iceStatus": "completed"' <<< "$closed"
+            grep -q 'This conversation is closed' <<< "$closed"
+            [[ $(q "select status from conversation_turns where lease_id='$lease'") == failed ]]
+            lease=$(q "select reserve_conversation_turn('$w','$h','final-stop-003','Again')->>'id'")
+            [[ $(q "select reserve_ice_model_attempt('$lease',100)->>'reason'") == completed ]]
+            [[ $(q "select complete_guarded_ice_turn('$lease','Again','QA',null,null,null,null,null,null,false,false,false,'completed')") == "$closed" ]]
+            q "update website_chat_sessions set ice_status='blocked' where id='$s'"
+            lease=$(q "select reserve_conversation_turn('$w','$h','final-block-004','Blocked inquiry')->>'id'")
+            [[ $(q "select reserve_ice_model_attempt('$lease',100)->>'reason'") == blocked ]]
+            result=$(q "select complete_guarded_ice_turn('$lease','Blocked inquiry','QA',null,null,null,null,null,null,false,false,false,'blocked')")
+            grep -q '"iceStatus": "blocked"' <<< "$result"
+            [[ $(q "select count(*) from messages where lead_id='$lead'") == "$before" ]]
+            [[ $(q "select count(*) from human_follow_ups where lead_id='$lead'") == 0 ]]
+            [[ $(q "select ice_attempts||':'||ice_accounted_tokens from website_chat_sessions where id='$s'") == 2:240 ]]
+            [[ $(q "select qualification_decision||':'||next_action from qualification_assessments where lead_id='$lead' and policy_version=1") == "$decision:complete" ]]
+            echo "Finalized $decision and closed-session regression passed"
           done
