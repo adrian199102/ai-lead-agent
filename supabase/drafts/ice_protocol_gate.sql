@@ -5,6 +5,7 @@ create function public.reserve_guarded_conversation_turn(p_widget_id uuid,p_toke
 declare s public.website_chat_sessions%rowtype; t public.conversation_turns%rowtype; h text;
 begin
  if p_event_key is null or p_event_key !~ '^[a-zA-Z0-9_-]{8,100}$' or p_message is null or length(trim(p_message)) not between 1 and 4000 then raise exception 'Invalid message' using errcode='22023'; end if;
+ perform 1 from public.website_chat_widgets where id=p_widget_id for share;
  select * into s from public.website_chat_sessions where widget_id=p_widget_id and token_hash=p_token_hash for update;
  if not found or s.expires_at<=now() or s.contact_consent is distinct from true or not exists(select 1 from public.website_chat_widgets w where w.id=s.widget_id and w.business_id=s.business_id and w.enabled) then raise exception 'Session unavailable' using errcode='42501'; end if;
  h:=encode(extensions.digest(convert_to(trim(p_message),'UTF8'),'sha256'),'hex');
@@ -25,6 +26,7 @@ create or replace function public.reserve_conversation_turn(p_widget_id uuid,p_t
 declare s public.website_chat_sessions%rowtype; t public.conversation_turns%rowtype; h text;
 begin
  if p_event_key is null or p_event_key !~ '^[a-zA-Z0-9_-]{8,100}$' or p_message is null or length(trim(p_message)) not between 1 and 4000 then raise exception 'Invalid message' using errcode='22023'; end if;
+ perform 1 from public.website_chat_widgets where id=p_widget_id for share;
  select * into s from public.website_chat_sessions where widget_id=p_widget_id and token_hash=p_token_hash for update;
  if not found or s.expires_at<=now() or s.contact_consent is distinct from true or not exists(select 1 from public.website_chat_widgets w where w.id=s.widget_id and w.business_id=s.business_id and w.enabled) then raise exception 'Session unavailable' using errcode='42501'; end if;
  h:=encode(extensions.digest(convert_to(trim(p_message),'UTF8'),'sha256'),'hex');
@@ -140,3 +142,16 @@ begin
 end $$;
 revoke all on function public.complete_guarded_ice_turn(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text) from public,anon,authenticated;
 grant execute on function public.complete_guarded_ice_turn(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text) to service_role;
+
+-- Activation must serialize with reservations and refuse outstanding legacy leases.
+create function public.require_ice_guardrails(p_widget_id uuid) returns void language plpgsql security invoker set search_path='' as $$
+begin
+ perform 1 from public.website_chat_widgets where id=p_widget_id for update;
+ if not found then raise exception 'Widget unavailable' using errcode='42501'; end if;
+ if exists(select 1 from public.conversation_turns t join public.website_chat_sessions s on s.id=t.session_id and s.business_id=t.business_id where s.widget_id=p_widget_id and t.status='processing' and not t.ice_guarded_protocol) then
+  raise exception 'Outstanding legacy reservations must be drained before activation' using errcode='55000';
+ end if;
+ update public.website_chat_widgets set ice_guardrails_required=true where id=p_widget_id;
+end $$;
+revoke all on function public.require_ice_guardrails(uuid) from public,anon,authenticated;
+grant execute on function public.require_ice_guardrails(uuid) to service_role;
