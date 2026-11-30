@@ -38,6 +38,12 @@ begin
   p_reply:='AI assistance is paused. Your message has been recorded.';
  end if;
  r:=public.complete_conversation_turn(p_lease_id,p_message,p_reply,p_budget,p_timeline,p_input_tokens,p_output_tokens,p_processing_time_ms,p_model,escalate);
+ -- A finalized qualification cannot create a new follow-up. Keep AI suspended
+ -- without advertising a task that was never created.
+ if escalate and r->>'nextAction' is distinct from 'human_follow_up' then
+  s.ice_status:='completed';
+  r:=r||jsonb_build_object('requiresHumanReview',false);
+ end if;
  update public.website_chat_sessions set ice_status=s.ice_status,ice_reason=s.ice_reason,ice_suspended_at=s.ice_suspended_at,ice_accounted_tokens=s.ice_accounted_tokens,ice_unproductive=s.ice_unproductive,ice_failures=s.ice_failures where id=s.id and business_id=s.business_id;
  r:=r||jsonb_build_object('iceStatus',s.ice_status,'iceReason',s.ice_reason);
  update public.conversation_turns set result=r where id=t.id;
