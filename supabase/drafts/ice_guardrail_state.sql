@@ -11,6 +11,8 @@ alter table public.website_chat_sessions
 alter table public.conversation_turns
  add column ice_reserved_tokens integer check (ice_reserved_tokens between 1 and 7000),
  add column ice_attempt_lease uuid,
+ add column ice_denial_lease uuid,
+ add column ice_denial_reason text,
  add constraint ice_reservation_pair_check check ((ice_reserved_tokens is null)=(ice_attempt_lease is null));
 -- Charge historical completed usage; missing usage is conservatively charged the entire allowance.
 update public.website_chat_sessions s set ice_attempts=a.attempts,ice_accounted_tokens=a.tokens
@@ -29,9 +31,12 @@ begin
  if not found or s.expires_at<=clock_timestamp() or not s.contact_consent or not exists(select 1 from public.website_chat_widgets w where w.id=s.widget_id and w.business_id=s.business_id and w.enabled) then raise exception 'Session unavailable' using errcode='42501'; end if;
  select * into t from public.conversation_turns where id=t.id and lease_id=p_lease_id and status='processing' and lease_expires_at>clock_timestamp() for update;
  if not found then raise exception 'Lease unavailable' using errcode='42501'; end if;
+ if t.ice_denial_lease=p_lease_id then return jsonb_build_object('allow',false,'reason',t.ice_denial_reason); end if;
  if t.ice_attempt_lease=p_lease_id then return jsonb_build_object('allow',false,'reason','already_reserved'); end if;
  reason:=case when s.ice_status<>'active' then s.ice_status when s.ice_attempts>=15 then 'turn_limit' when s.ice_accounted_tokens+p_tokens>7000 then 'token_limit' when s.ice_unproductive>=3 then 'no_progress' when s.ice_failures>=2 then 'model_failure' end;
- if reason is not null then return jsonb_build_object('allow',false,'reason',reason); end if;
+ if reason is not null then
+ update public.conversation_turns set ice_denial_lease=p_lease_id,ice_denial_reason=reason where id=t.id;
+ return jsonb_build_object('allow',false,'reason',reason); end if;
  update public.website_chat_sessions set ice_attempts=ice_attempts+1,ice_accounted_tokens=ice_accounted_tokens+p_tokens where id=s.id and business_id=s.business_id;
  update public.conversation_turns set ice_reserved_tokens=p_tokens,ice_attempt_lease=p_lease_id where id=t.id;
  return jsonb_build_object('allow',true,'reservedTokens',p_tokens);
