@@ -19,11 +19,11 @@ test('authorization error fails closed before dispatch',async()=>{
  await assert.rejects(conversationAgent({message:'Hello'},{authorize:async()=>{throw Error('database unavailable')},client:{chat:{completions:{create:async()=>{calls++}}}}}),/database unavailable/)
  assert.equal(calls,0)
 })
-test('orchestrator releases denied turn without committing false handover',async()=>{
+test('orchestrator persists verified denial and returns only database confirmation',async()=>{
  let released=0,committed=0
- const store={reserve:async()=>({status:'reserved',id:'r'}),context:async()=>({}),authorizeModel:async()=>({allow:false,reason:'token_limit'}),release:async()=>{released++},commit:async()=>{committed++}}
- await assert.rejects(orchestrateConversation(input,{store,guardrailsEnabled:true}),{code:'ICE_GUARDRAIL_DENIED'})
- assert.equal(released,1);assert.equal(committed,0)
+ const store={reserve:async()=>({status:'reserved',id:'r'}),context:async()=>({}),authorizeModel:async()=>({allow:false,reason:'token_limit'}),release:async()=>{released++},commit:async(id,result)=>{committed++;assert.equal(result.guarded,true);assert.equal(result.denialReason,'token_limit');return {reply:'Persisted handover'}}}
+ const result=await orchestrateConversation(input,{store,guardrailsEnabled:true})
+ assert.equal(result.reply,'Persisted handover');assert.equal(released,0);assert.equal(committed,1)
 })
 test('malformed model output retains reported usage',async()=>{
  const result=await conversationAgent({message:'Hello'},{client:{chat:{completions:{create:async()=>({choices:[{finish_reason:'stop',message:{content:'not json'}}],usage:{prompt_tokens:123,completion_tokens:12}})}}}})
