@@ -15,17 +15,21 @@ export async function orchestrateConversation({widgetId,tokenHash,eventKey,messa
  if(reservation.status!=='reserved'||!reservation.id) throw new Error('Conversation reservation denied')
  try {
   const context=await store.context(reservation.id)
-  let authorized=false
+  let authorized=false, attempted=false, denialReason=null
   const authorize=guardrailsEnabled?async tokens=>{
-   if(authorized) throw new Error('Repeated model authorization')
+   if(attempted) throw new Error('Repeated model authorization')
+   attempted=true
    const decision=await store.authorizeModel(reservation.id,tokens)
    authorized=decision?.allow===true
+   if(!authorized) denialReason=decision?.reason??null
    return decision
   }:undefined
   const result=await agent({message:message.trim(),history:context.history??[],state:context.state??{},knowledge:context.knowledge??[]},{authorize,assessQuality:guardrailsEnabled})
-  // Until transactional handover is integrated, fail closed without promising a task.
+  if(guardrailsEnabled&&result.denied&&attempted&&!authorized&&denialReason&&result.guardrailReason===denialReason) {
+   return await store.commit(reservation.id,{guarded:true,denialReason,reply:'AI assistance is paused. Your message has been recorded.',productive:false,fallback:false})
+  }
   if(guardrailsEnabled&&(!authorized||result.denied)) throw Object.assign(new Error('Model dispatch denied'),{code:'ICE_GUARDRAIL_DENIED'})
-  return await store.commit(reservation.id,{reply:result.reply,intent:result.intent,budget:result.budget,timeline:result.timeline,requiresHumanReview:result.requiresHumanReview,usage:result.usage,fallback:result.fallback,productive:result.productive})
+  return await store.commit(reservation.id,{reply:result.reply,intent:result.intent,budget:result.budget,timeline:result.timeline,requiresHumanReview:result.requiresHumanReview,usage:result.usage,fallback:result.fallback,productive:result.productive,guarded:guardrailsEnabled})
  } catch(error) {
   try { await store.release(reservation.id) } catch { /* lease expiry is the recovery path */ }
   throw error
