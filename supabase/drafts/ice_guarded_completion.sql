@@ -23,10 +23,11 @@ begin
   end if;
   s.ice_unproductive:=case when p_productive is true and p_fallback is false then 0 else s.ice_unproductive+1 end;
   s.ice_failures:=case when p_fallback is false then 0 else s.ice_failures+1 end;
-  reason:=case when p_requires_human_review is true then 'human_review' when s.ice_failures>=2 then 'model_failure' when s.ice_unproductive>=3 then 'no_progress' when s.ice_accounted_tokens>=7000 then 'token_limit' when s.ice_attempts>=15 then 'turn_limit' end;
+  reason:=case when actual>t.ice_reserved_tokens then 'usage_overrun' when p_requires_human_review is true then 'human_review' when s.ice_failures>=2 then 'model_failure' when s.ice_unproductive>=3 then 'no_progress' when s.ice_accounted_tokens>=7000 then 'token_limit' when s.ice_attempts>=15 then 'turn_limit' end;
   if p_productive is distinct from true or p_fallback is distinct from false or reason is not null then p_budget:=null; p_timeline:=null; end if;
  else
   if p_denial_reason is null or p_denial_reason not in ('turn_limit','token_limit','no_progress','model_failure','human_follow_up','human_review') then raise exception 'Missing valid authorization or denial'; end if;
+  if t.ice_denial_lease is distinct from p_lease_id or t.ice_denial_reason is distinct from p_denial_reason then raise exception 'Unverified denial' using errcode='22023'; end if;
   if s.ice_status not in ('active','human_follow_up') then raise exception 'Conversation closed'; end if;
   reason:=coalesce(s.ice_reason,p_denial_reason);
   p_budget:=null; p_timeline:=null; p_input_tokens:=null; p_output_tokens:=null; p_model:=null;
