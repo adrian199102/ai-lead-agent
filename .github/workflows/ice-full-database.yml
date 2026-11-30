@@ -1,0 +1,85 @@
+name: ICE full database integration
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: ice_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ice_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local-ci-only
+      PGDATABASE: ice_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reconstruct database
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon; create role authenticated; create role service_role bypassrls;
+          create schema extensions;
+          create extension pgcrypto with schema extensions;
+          create schema auth;
+          create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+          create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/baseline.sql
+          for file in supabase/migrations/*.sql; do
+            echo "Applying $file"
+            psql -v ON_ERROR_STOP=1 -f "$file"
+          done
+          for name in ice_guardrail_state ice_human_handover ice_guarded_completion ice_monitoring; do
+            psql -v ON_ERROR_STOP=1 -f "supabase/drafts/$name.sql"
+          done
+      - name: Concurrent human escalation completion
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          u=40000000-0000-0000-0000-000000000001
+          b=$(q "insert into businesses(name) values('Synthetic QA') returning id")
+          q "insert into auth.users(id,email,email_confirmed_at) values('$u','qa@example.invalid',now()); insert into business_memberships(business_id,user_id,role) values('$b','$u','owner')"
+          w=$(q "insert into website_chat_widgets(business_id,enabled) values('$b',true) returning id")
+          h=$(printf 'a%.0s' {1..64})
+          s=$(q "insert into website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values('$w','$b','$h',now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id")
+          lease=$(q "select reserve_conversation_turn('$w','$h','handover-race-001','Human please')->>'id'")
+          [[ $(q "select reserve_ice_model_attempt('$lease',1000)->>'allow'") == true ]]
+          complete="select complete_guarded_ice_turn('$lease','Human please','QA',null,null,100,20,10,'qa',true,true,false,null)"
+          q "begin; $complete; select pg_sleep(4); commit" >/tmp/handover-a &
+          a=$!
+          ready=0
+          for i in {1..50}; do
+            if [[ $(q "select count(*) from pg_stat_activity where pid<>pg_backend_pid() and wait_event='PgSleep' and query like '%select pg_sleep(4)%'") -ge 1 ]]; then ready=1; break; fi
+            sleep .05
+          done
+          [[ $ready == 1 ]]
+          q "$complete" >/tmp/handover-b &
+          c=$!
+          blocked=0
+          for i in {1..50}; do
+            if [[ $(q "select count(*) from pg_stat_activity where cardinality(pg_blocking_pids(pid))>0") -ge 1 ]]; then blocked=1; break; fi
+            sleep .05
+          done
+          wait "$a"; wait "$c"
+          [[ $blocked == 1 ]]
+          [[ $(grep '^{' /tmp/handover-a) == $(grep '^{' /tmp/handover-b) ]]
+          [[ $(q "select count(*) from human_follow_ups where business_id='$b' and assigned_to='$u' and status='open'") == 1 ]]
+          [[ $(q "select count(*) from human_follow_up_events where business_id='$b'") == 1 ]]
+          [[ $(q "select count(*) from messages where business_id='$b'") == 2 ]]
+          [[ $(q "select ice_attempts||':'||ice_accounted_tokens||':'||ice_status from website_chat_sessions where id='$s'") == 1:120:human_follow_up ]]
+          echo "CON-004 passed with observed lock contention and exact replay"
