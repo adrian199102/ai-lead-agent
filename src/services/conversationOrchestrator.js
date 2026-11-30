@@ -5,7 +5,7 @@ import { conversationAgent } from '../agents/conversationAgent.js'
 // Context is loaded server-side within that reservation; never accept it from the browser.
 // commit must atomically persist inbound/outbound, assessment, usage and replay result.
 // release must be conditional on reservation ownership and safe after an ambiguous commit.
-export async function orchestrateConversation({widgetId,tokenHash,eventKey,message}, {store,agent=conversationAgent}) {
+export async function orchestrateConversation({widgetId,tokenHash,eventKey,message}, {store,agent=conversationAgent,guardrailsEnabled=false}) {
  if(typeof message!=='string'||!message.trim()||message.length>4000) throw new TypeError('Invalid message')
  if(typeof eventKey!=='string'||!/^[-_a-zA-Z0-9]{8,100}$/.test(eventKey)) throw new TypeError('Invalid event key')
  if(typeof tokenHash!=='string'||!/^[a-f0-9]{64}$/i.test(tokenHash)) throw new TypeError('Invalid token hash')
@@ -15,7 +15,16 @@ export async function orchestrateConversation({widgetId,tokenHash,eventKey,messa
  if(reservation.status!=='reserved'||!reservation.id) throw new Error('Conversation reservation denied')
  try {
   const context=await store.context(reservation.id)
-  const result=await agent({message:message.trim(),history:context.history??[],state:context.state??{},knowledge:context.knowledge??[]})
+  let authorized=false
+  const authorize=guardrailsEnabled?async tokens=>{
+   if(authorized) throw new Error('Repeated model authorization')
+   const decision=await store.authorizeModel(reservation.id,tokens)
+   authorized=decision?.allow===true
+   return decision
+  }:undefined
+  const result=await agent({message:message.trim(),history:context.history??[],state:context.state??{},knowledge:context.knowledge??[]},{authorize})
+  // Until transactional handover is integrated, fail closed without promising a task.
+  if(guardrailsEnabled&&(!authorized||result.denied)) throw Object.assign(new Error('Model dispatch denied'),{code:'ICE_GUARDRAIL_DENIED'})
   return await store.commit(reservation.id,{reply:result.reply,intent:result.intent,budget:result.budget,timeline:result.timeline,requiresHumanReview:result.requiresHumanReview,usage:result.usage,fallback:result.fallback})
  } catch(error) {
   try { await store.release(reservation.id) } catch { /* lease expiry is the recovery path */ }
