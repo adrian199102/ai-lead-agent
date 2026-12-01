@@ -231,6 +231,52 @@ jobs:
           end $qa$;
           rollback;
           SQL
+      - name: Concurrent ICE activation in both lock orders
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          blocked(){
+            for i in {1..100}; do
+              if [[ $(q "select count(*) from pg_stat_activity where application_name='$1' and cardinality(pg_blocking_pids(pid))>0") == 1 ]]; then return 0; fi
+              sleep .05
+            done
+            return 1
+          }
+          sleeping(){
+            for i in {1..100}; do
+              if [[ $(q "select count(*) from pg_stat_activity where application_name='$1' and wait_event='PgSleep'") == 1 ]]; then return 0; fi
+              sleep .05
+            done
+            return 1
+          }
+          for order in legacy activation; do
+            b=$(q "insert into businesses(name) values('Activation race $order') returning id")
+            w=$(q "insert into website_chat_widgets(business_id,enabled) values('$b',true) returning id")
+            h=$(printf 'e%.0s' {1..64})
+            s=$(q "insert into website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values('$w','$b','$h',now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id")
+            reserve="select public.reserve_conversation_turn('$w','$h','activation-race-001','Hello')"
+            activate="select public.require_ice_guardrails('$w')"
+            if [[ $order == legacy ]]; then first=$reserve; second=$activate; expected=55000; else first=$activate; second=$reserve; expected=42501; fi
+            PGAPPNAME=ice-activation-first q "begin; $first; select pg_sleep(8); commit" >/tmp/ice-activation-first &
+            a=$!
+            sleeping ice-activation-first
+            PGAPPNAME=ice-activation-second psql -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$second" >/tmp/ice-activation-second 2>&1 &
+            c=$!
+            blocked ice-activation-second
+            wait "$a"
+            if wait "$c"; then echo "Unexpected success in $order race"; exit 1; fi
+            grep -q "$expected" /tmp/ice-activation-second
+            if [[ $order == legacy ]]; then
+              [[ $(q "select ice_guardrails_required from website_chat_widgets where id='$w'") == f ]]
+              [[ $(q "select count(*) from conversation_turns where session_id='$s' and status='processing' and not ice_guarded_protocol") == 1 ]]
+            else
+              [[ $(q "select ice_guardrails_required from website_chat_widgets where id='$w'") == t ]]
+              [[ $(q "select count(*) from conversation_turns where session_id='$s'") == 0 ]]
+              [[ $(q "select public.reserve_guarded_conversation_turn('$w','$h','activation-race-002','Hello')->>'status'") == reserved ]]
+            fi
+            echo "Activation race $order passed with observed lock contention"
+          done
       - name: Password recovery authorization regression
         shell: bash
         run: |
