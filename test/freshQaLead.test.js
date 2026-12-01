@@ -54,7 +54,7 @@ test('fresh QA lead bypasses extraction and persists blank qualification', async
       })
     })
   })
-  const app = buildApp({ db, extract: async () => { throw Error('extractor must not run') }, env: { NODE_ENV: 'test' } })
+  const app = buildApp({ db, extract: async () => { throw Error('extractor must not run') }, env: { NODE_ENV: 'development', INTERNAL_QA_ENABLED: 'true' } })
   t.after(() => app.close())
   const response = await request(app)
   assert.equal(response.statusCode, 201)
@@ -66,9 +66,29 @@ test('fresh QA lead bypasses extraction and persists blank qualification', async
 
 test('fresh QA endpoint rejects unauthenticated and viewer writes', async t => {
   const db = fakeDb('viewer')
-  const app = buildApp({ db, env: { NODE_ENV: 'test' } })
+  const app = buildApp({ db, env: { NODE_ENV: 'development', INTERNAL_QA_ENABLED: 'true' } })
   t.after(() => app.close())
   assert.equal((await request(app, 'invalid')).statusCode, 401)
   assert.equal((await request(app)).statusCode, 403)
   assert.equal(db.writes, 0)
+})
+
+test('QA endpoint fails closed outside explicit local development', async () => {
+  for (const env of [
+    {}, { NODE_ENV: 'development' },
+    { NODE_ENV: 'production', INTERNAL_QA_ENABLED: 'true' },
+    { NODE_ENV: 'development', INTERNAL_QA_ENABLED: 'true', VERCEL: '1' },
+    { NODE_ENV: 'test', INTERNAL_QA_ENABLED: 'true' }
+  ]) {
+    const db = fakeDb()
+    db.auth.getUser = async () => { throw Error('authentication must not run') }
+    const app = buildApp({ db, env })
+    try {
+      const response = await request(app)
+      assert.equal(response.statusCode, 404)
+      assert.equal(response.headers['cache-control'], 'no-store')
+      assert.equal((await app.inject({ method: 'POST', url: '/v1/leads/qa-fresh' })).statusCode, 404)
+      assert.equal(db.writes, 0)
+    } finally { await app.close() }
+  }
 })
