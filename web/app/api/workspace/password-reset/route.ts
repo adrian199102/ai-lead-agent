@@ -37,8 +37,8 @@ export async function POST(request:NextRequest){
     }
    }
   }catch{accepted=false}
-  const audit=await admin.from('password_reset_requests').update({outcome:accepted?'accepted':'failed'}).eq('id',data.requestId).eq('outcome','pending')
-  if(audit.error)return fail('Request outcome could not be confirmed',503)
+  const audit=await admin.from('password_reset_requests').update({outcome:accepted?'accepted':'failed'}).eq('id',data.requestId).eq('outcome','pending').select('id').single()
+  if(audit.error||audit.data?.id!==data.requestId)return fail('Request outcome could not be confirmed',503)
   return accepted?Response.json({accepted:true},{headers:{'Cache-Control':'no-store'}}):fail('Recovery unavailable',503)
  }catch{return fail('Recovery unavailable',503)}
 }
