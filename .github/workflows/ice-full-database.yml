@@ -201,11 +201,12 @@ jobs:
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
           do $qa$
-          declare b uuid; w uuid; w2 uuid; s uuid; l uuid; h text:=repeat('d',64); n bigint; state text;
+          declare b uuid; b2 uuid; w uuid; w2 uuid; s uuid; l uuid; h text:=repeat('d',64); n bigint; state text;
           begin
            insert into public.businesses(name) values('Activation QA') returning id into b;
            insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
-           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w2;
+           insert into public.businesses(name) values('Unrelated Activation QA') returning id into b2;
+           insert into public.website_chat_widgets(business_id,enabled) values(b2,true) returning id into w2;
            insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id into s;
            l:=(public.reserve_guarded_conversation_turn(w,h,'retry-001','Hello')->>'id')::uuid;
            perform public.release_conversation_turn(l);
