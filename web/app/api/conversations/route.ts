@@ -38,6 +38,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (process.env.VERCEL || process.env.NODE_ENV !== 'development' || process.env.INTERNAL_QA_ENABLED !== 'true') return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
   let body: { business_id?: string; lead_id?: string; message?: string; event_key?: string; approved?: boolean }
   try { body = await request.json() } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }) }
   const businessId = body.business_id || '', leadId = body.lead_id || ''
