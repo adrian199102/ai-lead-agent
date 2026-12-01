@@ -8,6 +8,7 @@ const API_URL = process.env.AI_LEAD_AGENT_API_URL || 'https://ai-lead-agent-msmo
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function POST(request: NextRequest) {
+  if (process.env.NODE_ENV !== 'development' || process.env.INTERNAL_QA_ENABLED !== 'true') return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
   const supabase = await serverClient()
   const { data: { user }, error } = await supabase.auth.getUser()
   if (error || !user) return NextResponse.json({ error: 'Sign in first' }, { status: 401 })
