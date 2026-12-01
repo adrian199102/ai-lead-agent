@@ -118,6 +118,11 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
 
   // Synthetic QA only: deterministic blank qualification, never calls the AI extractor.
   fastify.post('/v1/leads/qa-fresh', {
+    onRequest: async (_request, reply) => {
+      if (process.env.VERCEL || process.env.NODE_ENV !== 'development' || process.env.INTERNAL_QA_ENABLED !== 'true') {
+        return reply.code(404).header('Cache-Control', 'no-store').send({ error: 'Not found' })
+      }
+    },
     schema: {
       body: { type: 'object', additionalProperties: false, required: ['business_id'],
         properties: { business_id: { type: 'string', format: 'uuid' } } },
