@@ -4,7 +4,7 @@ import { browserClient } from '@/lib/supabase/browser'
 import { useRouter } from 'next/navigation'
 
 type Member = { user_id: string; email: string; role: string }
-export function WorkspaceMembers({businessId,role}:{businessId:string;role:string}) {
+export function WorkspaceMembers({businessId,role,recoveryEnabled=false,currentUserId}:{businessId:string;role:string;recoveryEnabled?:boolean;currentUserId?:string}) {
  const [members,setMembers]=useState<Member[]>([])
  const [busy,setBusy]=useState('')
  const [error,setError]=useState('')
@@ -52,7 +52,7 @@ export function WorkspaceMembers({businessId,role}:{businessId:string;role:strin
    const canManage=(role==='owner'&&member.role!=='owner')||(role==='admin'&&['agent','viewer'].includes(member.role))
    return <div key={member.user_id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
     <div className="min-w-0"><p className="break-all text-sm font-medium">{member.email}</p><p className="text-xs capitalize text-slate-500">{member.role}</p></div>
-    {canManage&&<div className="flex items-center gap-2"><label className="sr-only" htmlFor={'member-'+member.user_id}>Member role</label><select id={'member-'+member.user_id} value={member.role} disabled={!!busy} onChange={e=>void change(member,e.target.value)} className="rounded-lg border p-2 text-sm"><option value="viewer">Viewer</option><option value="agent">Agent</option>{role==='owner'&&<option value="admin">Admin</option>}</select><button type="button" disabled={!!busy} onClick={()=>void resetPassword(member)} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">Reset password</button><button type="button" disabled={!!busy} onClick={()=>void remove(member)} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 disabled:opacity-50">Remove</button></div>}
+    {canManage&&<div className="flex items-center gap-2"><label className="sr-only" htmlFor={'member-'+member.user_id}>Member role</label><select id={'member-'+member.user_id} value={member.role} disabled={!!busy} onChange={e=>void change(member,e.target.value)} className="rounded-lg border p-2 text-sm"><option value="viewer">Viewer</option><option value="agent">Agent</option>{role==='owner'&&<option value="admin">Admin</option>}</select>{recoveryEnabled&&member.user_id!==currentUserId&&<button type="button" disabled={!!busy} onClick={()=>void resetPassword(member)} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">Reset password</button>}<button type="button" disabled={!!busy} onClick={()=>void remove(member)} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-700 disabled:opacity-50">Remove</button></div>}
    </div>
   })}</div>}
  </section>
