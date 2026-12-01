@@ -16,6 +16,7 @@ begin
  end if;
  update public.conversation_turns set status='failed' where session_id=s.id and status='processing' and lease_expires_at<=now();
  if exists(select 1 from public.conversation_turns where session_id=s.id and status='processing') then return jsonb_build_object('status','busy'); end if;
+ if s.ice_status in ('completed','blocked') then raise exception 'Conversation closed' using errcode='22023'; end if;
  if s.message_count>=100 or (s.last_message_at>now()-interval '1 second') then raise exception 'Session limit' using errcode='22023'; end if;
  insert into public.conversation_turns(business_id,session_id,event_key,payload_hash) values(s.business_id,s.id,p_event_key,h)
  on conflict(session_id,event_key) do update set status='processing',lease_id=gen_random_uuid(),lease_expires_at=now()+interval '30 seconds' returning * into t;
@@ -40,7 +41,7 @@ begin
  if exists(select 1 from public.conversation_turns where session_id=s.id and status='processing') then return jsonb_build_object('status','busy'); end if;
  if s.message_count>=100 or (s.last_message_at>now()-interval '1 second') then raise exception 'Session limit' using errcode='22023'; end if;
  insert into public.conversation_turns(business_id,session_id,event_key,payload_hash) values(s.business_id,s.id,p_event_key,h)
- on conflict(session_id,event_key) do update set status='processing',lease_id=gen_random_uuid(),lease_expires_at=now()+interval '30 seconds' returning * into t;
+ on conflict(session_id,event_key) do update set status='processing',lease_id=gen_random_uuid(),lease_expires_at=now()+interval '30 seconds',ice_guarded_protocol=false returning * into t;
  return jsonb_build_object('status','reserved','id',t.lease_id);
 end $$;
 revoke all on function public.reserve_guarded_conversation_turn(uuid,text,text,text) from public,anon,authenticated;
