@@ -19,11 +19,12 @@ export async function POST(request:NextRequest){
  const secret=process.env.PASSWORD_RECOVERY_HASH_SECRET
  const ip=request.headers.get('x-vercel-forwarded-for')?.trim()
  if(process.env.VERCEL!=='1'||!secret||secret.length<32||!ip||!isIP(ip))return fail('Recovery unavailable',503)
+ const canonicalIp=isIP(ip)===6?new URL('http://['+ip+']/').hostname.slice(1,-1):ip
  const normalized=email.trim().toLowerCase()
  const hash=(scope:string,value:string)=>createHmac('sha256',secret).update(scope+'\u0000'+value).digest('hex')
  const generic=()=>Response.json({accepted:true},{headers:{'Cache-Control':'no-store'}})
  try{
-  const {data,error}=await adminClient().rpc('admit_self_service_recovery',{p_email_hash:hash('email',normalized),p_ip_hash:hash('ip',ip)})
+  const {data,error}=await adminClient().rpc('admit_self_service_recovery',{p_email_hash:hash('email',normalized),p_ip_hash:hash('ip',canonicalIp)})
   if(error)return fail('Recovery unavailable',503)
   if(data!==true)return generic()
  }catch{return fail('Recovery unavailable',503)}
