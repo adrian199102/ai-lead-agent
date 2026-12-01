@@ -223,7 +223,7 @@ jobs:
            perform public.release_conversation_turn(l);
            select count(*) into n from public.conversation_turns where session_id=s;
            foreach state in array array['completed','blocked'] loop
-            update public.website_chat_sessions set ice_status=state where id=s;
+            update public.website_chat_sessions set ice_status=state, ice_reason='human_review', ice_suspended_at=now() where id=s;
             begin perform public.reserve_guarded_conversation_turn(w,h,'closed-004','Hello'); raise exception 'Closed reservation accepted'; exception when invalid_parameter_value then null; end;
             if (select count(*) from public.conversation_turns where session_id=s)<>n then raise exception 'Closed reservation stored'; end if;
            end loop;
