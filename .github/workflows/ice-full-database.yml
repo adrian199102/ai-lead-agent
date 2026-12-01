@@ -194,6 +194,42 @@ jobs:
           end $qa$;
           SQL
           echo "Protected widget protocol regression passed"
+      - name: Guardrail activation and closed reservation regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; w uuid; w2 uuid; s uuid; l uuid; h text:=repeat('d',64); n bigint; state text;
+          begin
+           insert into public.businesses(name) values('Activation QA') returning id into b;
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w2;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id into s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'retry-001','Hello')->>'id')::uuid;
+           perform public.release_conversation_turn(l);
+           l:=(public.reserve_conversation_turn(w,h,'retry-001','Hello')->>'id')::uuid;
+           if (select ice_guarded_protocol from public.conversation_turns where lease_id=l) is distinct from false then raise exception 'Legacy marker retained'; end if;
+           begin perform public.require_ice_guardrails(w); raise exception 'Activation accepted outstanding legacy lease'; exception when sqlstate '55000' then null; end;
+           perform public.release_conversation_turn(l);
+           perform public.require_ice_guardrails(w);
+           if (select ice_guardrails_required from public.website_chat_widgets where id=w) is distinct from true then raise exception 'Activation failed'; end if;
+           if (select ice_guardrails_required from public.website_chat_widgets where id=w2) is distinct from false then raise exception 'Unrelated widget changed'; end if;
+           begin perform public.reserve_conversation_turn(w,h,'legacy-002','Hello'); raise exception 'Legacy accepted'; exception when insufficient_privilege then null; end;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'guarded-003','Hello')->>'id')::uuid;
+           if l is null then raise exception 'Guarded reservation failed'; end if;
+           perform public.release_conversation_turn(l);
+           select count(*) into n from public.conversation_turns where session_id=s;
+           foreach state in array array['completed','blocked'] loop
+            update public.website_chat_sessions set ice_status=state where id=s;
+            begin perform public.reserve_guarded_conversation_turn(w,h,'closed-004','Hello'); raise exception 'Closed reservation accepted'; exception when invalid_parameter_value then null; end;
+            if (select count(*) from public.conversation_turns where session_id=s)<>n then raise exception 'Closed reservation stored'; end if;
+           end loop;
+           if has_function_privilege('anon','public.require_ice_guardrails(uuid)','execute') or has_function_privilege('authenticated','public.require_ice_guardrails(uuid)','execute') then raise exception 'Client activation allowed'; end if;
+          end $qa$;
+          rollback;
+          SQL
       - name: Password recovery authorization regression
         shell: bash
         run: |
