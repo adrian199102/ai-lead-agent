@@ -253,7 +253,7 @@ jobs:
           for order in legacy activation; do
             b=$(q "insert into businesses(name) values('Activation race $order') returning id")
             w=$(q "insert into website_chat_widgets(business_id,enabled) values('$b',true) returning id")
-            h=$(printf 'e%.0s' {1..64})
+            h=$(printf '%s' "$w" | sha256sum | cut -d ' ' -f1)
             s=$(q "insert into website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values('$w','$b','$h',now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id")
             reserve="select public.reserve_conversation_turn('$w','$h','activation-race-001','Hello')"
             activate="select public.require_ice_guardrails('$w')"
