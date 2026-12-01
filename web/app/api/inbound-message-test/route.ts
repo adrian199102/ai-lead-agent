@@ -15,6 +15,7 @@ const BASE_MESSAGES = {
 const CHANGED_MESSAGE = 'Synthetic QA inbound: My timeline has changed to next quarter.'
 
 export async function POST(request: NextRequest) {
+  if (process.env.NODE_ENV !== 'development' || process.env.INTERNAL_QA_ENABLED !== 'true') return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
   const supabase = await serverClient()
   const { data: { user }, error: userError } = await supabase.auth.getUser()
   if (userError || !user) return NextResponse.json({ error: 'Sign in first' }, { status: 401 })
