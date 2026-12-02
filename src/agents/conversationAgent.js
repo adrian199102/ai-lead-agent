@@ -1,5 +1,17 @@
 // Standalone engine; callers must authenticate, rate-limit and scope context to a tenant.
 const clean = (v, max) => typeof v === 'string' ? v.trim().slice(0,max) || null : null
+// Only compare recent assistant replies; never penalize customer engagement.
+const normalizeReply = value => (value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+export function validateAssistantReply(reply, history, message) {
+  // Explicit summary/repetition requests may legitimately repeat content.
+  if (/\b(?:summari[sz]e|summary|repeat|recap|remind me|say that again)\b/i.test(message)) return reply
+  const previous=history.filter(x=>x.direction==='outbound' && typeof x.message==='string').slice(-3)
+  const normalized=normalizeReply(reply)
+  const questions=value=>value.match(/[^.!?]*\?/g)?.map(normalizeReply).filter(x=>x.length>=25)??[]
+  const current=questions(reply)
+  const repeated=previous.some(x=>normalizeReply(x.message)===normalized || questions(x.message).some(q=>current.includes(q)))
+  return repeated?'I’m happy to continue. What else would you like to know?':reply
+}
 export async function conversationAgent({message, history=[], state={}, knowledge=[]}, {client, model='gpt-4.1-mini',authorize, assessQuality=false}={}) {
   const input=clean(message,4000)
   if (!input) throw new TypeError('Message required')
@@ -31,7 +43,7 @@ export async function conversationAgent({message, history=[], state={}, knowledg
     if(!reply || typeof parsed.requiresHumanReview!=='boolean' || (assessQuality && typeof parsed.productive!=='boolean')) return {...fallback,usage:completion.usage??null}
     const productive=assessQuality?parsed.productive:true
     const acceptExtraction=productive && (!assessQuality || !parsed.requiresHumanReview)
-    return {reply:productive?reply:'Could you share what you would like help with?',productive,intent:clean(parsed.intent,100)??'unknown',budget:acceptExtraction?clean(parsed.budget,200):null,timeline:acceptExtraction?clean(parsed.timeline,200):null,requiresHumanReview:parsed.requiresHumanReview,usage:completion.usage??null,fallback:false}
+    return {reply:productive?(assessQuality&&!parsed.requiresHumanReview?validateAssistantReply(reply,history,input):reply):'Could you share what you would like help with?',productive,intent:clean(parsed.intent,100)??'unknown',budget:acceptExtraction?clean(parsed.budget,200):null,timeline:acceptExtraction?clean(parsed.timeline,200):null,requiresHumanReview:parsed.requiresHumanReview,usage:completion.usage??null,fallback:false}
   } catch {
     return {...fallback,usage}
   }
