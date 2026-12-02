@@ -164,6 +164,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Mirror hosted Supabase service-role widget grants in vanilla PostgreSQL CI.
+          psql -v ON_ERROR_STOP=1 -c 'grant select, insert, update, delete on public.website_chat_widgets to service_role'
           psql -v ON_ERROR_STOP=1 -f supabase/drafts/ice_protocol_gate.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           do $qa$
