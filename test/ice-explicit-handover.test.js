@@ -16,3 +16,6 @@ test('failed persistence releases lease and never confirms handover',async()=>{
 test('completed replay does not authorize again',async()=>{
  const saved={iceStatus:'human_follow_up'};assert.deepEqual(await orchestrateConversation(input,{guardrailsEnabled:true,store:{reserve:async()=>({status:'completed',result:saved})}}),saved)
 })
+
+for(const message of ['I want to speak to a contact person.','Can I talk to a live agent?','I would rather speak to a human','Get me your manager','Can I contact your sales team?','Please connect me with a supervisor.','Pwede po ba akong makausap ang totoong tao?','I prefer to speak to an actual person.','Can I reach your point of contact?']) test('expanded explicit: '+message,()=>assert.equal(requestsHumanHandover(message),true))
+for(const message of ["I don't want to speak to a human",'What is a contact person?','Do you offer customer service software?','Tao po ba ang kausap ko?','Can I talk to a live agent about pricing?','I would rather not speak to a human.']) test('negative or ambiguous: '+message,()=>assert.equal(requestsHumanHandover(message),false))
