@@ -196,6 +196,36 @@ jobs:
           end $qa$;
           SQL
           echo "Protected widget protocol regression passed"
+      - name: Explicit zero-model handover regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202115556_ice_explicit_handover.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; w uuid; s uuid; l uuid; u uuid:=gen_random_uuid(); h text:=repeat('e',64); r jsonb; msg text:='I want to speak to a real person.';
+          begin
+           insert into public.businesses(name) values('Explicit handover QA') returning id into b;
+           insert into auth.users(id,email,email_confirmed_at) values(u,'explicit@example.invalid',now());
+           insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','explicit@example.invalid',true,now()) returning id into s;
+           if has_function_privilege('anon','public.authorize_ice_handover(uuid)','execute') or has_function_privilege('authenticated','public.authorize_ice_handover(uuid)','execute') or not has_function_privilege('service_role','public.authorize_ice_handover(uuid)','execute') then raise exception 'Privilege mismatch'; end if;
+           l:=(public.reserve_conversation_turn(w,h,'legacy-explicit','Hello')->>'id')::uuid;
+           begin perform public.authorize_ice_handover(l); raise exception 'Legacy accepted'; exception when insufficient_privilege then null; end;
+           perform public.release_conversation_turn(l);
+           l:=(public.reserve_guarded_conversation_turn(w,h,'explicit-001',msg)->>'id')::uuid;
+           r:=public.authorize_ice_handover(l);
+           if r->>'reason' is distinct from 'human_review' or public.authorize_ice_handover(l) is distinct from r then raise exception 'Authorization mismatch'; end if;
+           r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,null,null,null,null,false,true,false,'human_review');
+           if r->>'iceStatus' is distinct from 'human_follow_up' then raise exception 'Handover failed'; end if;
+           if (select ice_attempts<>0 or ice_accounted_tokens<>0 from public.website_chat_sessions where id=s) then raise exception 'Unexpected usage'; end if;
+           if (select count(*) from public.human_follow_ups where business_id=b and assigned_to=u and status='open')<>1 then raise exception 'Owner assignment failed'; end if;
+           if public.reserve_guarded_conversation_turn(w,h,'explicit-001',msg)->'result' is distinct from r then raise exception 'Replay mismatch'; end if;
+          end $qa$;
+          rollback;
+          SQL
       - name: Guardrail activation and closed reservation regression
         shell: bash
         run: |
