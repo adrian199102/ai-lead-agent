@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 type Line={who:'visitor'|'agent';text:string}
-export function WebsiteChat({widgetId}:{widgetId:string}){
+export function WebsiteChat({widgetId,intelligent=false}:{widgetId:string;intelligent?:boolean}){
  const [token,setToken]=useState('')
  const [lines,setLines]=useState<Line[]>([])
  const [message,setMessage]=useState('')
@@ -39,7 +39,7 @@ export function WebsiteChat({widgetId}:{widgetId:string}){
   setEventKey(key)
   try{
    const r=await fetch('/api/public-chat/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    widget_id:widgetId,token,event_key:key,message:message.trim(),budget:budget||undefined,timeline:timeline||undefined
+    widget_id:widgetId,token,event_key:key,message:message.trim(),budget:intelligent?undefined:budget||undefined,timeline:intelligent?undefined:timeline||undefined
    })})
    const d=await r.json()
    if(!r.ok)throw new Error(d.error||'Unable to send')
@@ -67,10 +67,12 @@ export function WebsiteChat({widgetId}:{widgetId:string}){
     {lines.length===0&&<p className="text-sm text-slate-500">How can we help you?</p>}
     {lines.map((line,i)=><div key={i} className={'rounded-lg p-3 text-sm '+(line.who==='visitor'?'ml-8 bg-indigo-100':'mr-8 bg-white')}><strong>{line.who==='visitor'?'You':'Assistant'}</strong><p className="whitespace-pre-wrap">{line.text}</p></div>)}
    </div>
+   {!intelligent&&<>
    <label className="mt-4 block text-sm font-semibold">Estimated budget (optional)</label>
    <select value={budget} onChange={e=>{setBudget(e.target.value);setEventKey('')}} className="mt-1 w-full rounded-lg border p-2 text-sm"><option value="">Not sure / prefer not to say</option><option value="USD below $5,000">Below $5,000</option><option value="USD $5,000–$14,999">$5,000–$14,999</option><option value="USD $15,000–$29,999">$15,000–$29,999</option><option value="USD $30,000–$49,999">$30,000–$49,999</option><option value="USD $50,000–$99,999">$50,000–$99,999</option><option value="USD $100,000 or more">$100,000 or more</option></select>
    <label className="mt-3 block text-sm font-semibold">Timeline (optional)</label>
    <select value={timeline} onChange={e=>{setTimeline(e.target.value);setEventKey('')}} className="mt-1 w-full rounded-lg border p-2 text-sm"><option value="">Not sure yet</option><option value="immediately">Immediately</option><option value="next month">Next month</option><option value="within 3 months">Within 3 months</option><option value="later">Later</option></select>
+   </>}
    <label className="mt-3 block text-sm font-semibold">Your message</label>
    <textarea maxLength={4000} rows={3} value={message} onChange={e=>{setMessage(e.target.value);setEventKey('')}} className="mt-1 w-full rounded-lg border p-2" placeholder="Tell us what you're looking for"/>
    <button disabled={busy||!message.trim()} onClick={()=>void send()} className="mt-3 rounded-lg bg-indigo-600 px-4 py-2 text-white disabled:opacity-40">{busy?'Sending…':'Send message'}</button>
