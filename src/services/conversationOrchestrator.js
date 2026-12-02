@@ -1,10 +1,14 @@
 import { conversationAgent } from '../agents/conversationAgent.js'
 
-// Deliberately narrow English-language explicit requests; ambiguous requests go to the model.
+// High-precision explicit requests; ambiguous language remains with the conversation model.
 export function requestsHumanHandover(message) {
- const s=message.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").trim()
- if (/\b(?:don't|do not|doesn't|does not|no need|not want|never|without|rather not)\b/.test(s)) return false
- return /^(?:(?:hi|hello|hey)[,! ]+)?(?:please +)?(?:i (?:would like|want|need) to (?:speak|talk|chat) (?:with|to) |(?:can|could|may) i (?:please )?(?:speak|talk|chat) (?:with|to) |(?:can you |could you )?(?:please )?(?:connect|transfer|put) me (?:with|to|through to) |(?:let me) (?:speak|talk|chat) (?:with|to) )(?:a |an |the |your )?(?:real person|human(?: representative| agent| being)?|(?:sales|support|customer service) representative|(?:live |human |support |sales )?agent|representative)(?: please)?[.!?]*$/.test(s)
+ const s=message.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim()
+ if (/\b(?:don't|do not|doesn't|does not|no need|not want|never|without|rather not|not necessary)\b/.test(s)) return false
+ const target=String.raw`(?:a |an |the |your |someone from (?:the |your )?)?(?:real person|actual person|human(?: representative| agent| being)?|(?:sales|support|customer service|customer) (?:representative|rep|agent|team)|(?:live |human |support |sales )?agent|representative|contact person|point of contact|manager|supervisor|customer service|support team|sales team)`
+ const request=String.raw`(?:i (?:would like|want|need|would rather|prefer) to (?:speak|talk|chat) (?:with|to) |i would rather (?:speak|talk|chat) (?:with|to) |(?:can|could|may) i (?:please )?(?:speak|talk|chat) (?:with|to) |(?:i (?:would like|want|need) to |(?:can|could|may) i (?:please )?)(?:contact|call|reach) |(?:can you |could you )?(?:please )?(?:connect|transfer|put) me (?:with|to|through to) |(?:let me) (?:speak|talk|chat) (?:with|to) |get me )`
+ const english=new RegExp('^(?:(?:hi|hello|hey)[,! ]+)?(?:please +)?'+request+target+'(?: please| now)?[.!?]*$')
+ const filipino=/^(?:pwede|puwede|maaari) (?:po )?(?:ba )?(?:akong|ako makipag|ako na)? ?(?:makausap|usap(?:in)?|makipag-usap sa) (?:ang |ng |isang )?(?:totoong tao|tao|live agent|human agent|representative)(?: po)?[.!?]*$/
+ return english.test(s)||filipino.test(s)
 }
 
 // Store contract: reserve atomically validates session, tenant, limits and payload hash,
