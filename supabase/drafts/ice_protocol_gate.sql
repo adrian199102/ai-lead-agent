@@ -1,5 +1,19 @@
 -- Preview-scoped protocol gate; default off for existing widgets.
 alter table public.website_chat_widgets add column ice_guardrails_required boolean not null default false;
+-- Preserve existing client settings privileges, but never grant writes to the protocol gate.
+revoke insert, update on public.website_chat_widgets from public, anon, authenticated;
+grant insert (id,business_id,enabled,created_at), update (id,business_id,enabled,created_at) on public.website_chat_widgets to authenticated;
+do $gate_acl$
+begin
+ if has_column_privilege('authenticated','public.website_chat_widgets','ice_guardrails_required','INSERT')
+ or has_column_privilege('authenticated','public.website_chat_widgets','ice_guardrails_required','UPDATE')
+ or has_column_privilege('anon','public.website_chat_widgets','ice_guardrails_required','INSERT')
+ or has_column_privilege('anon','public.website_chat_widgets','ice_guardrails_required','UPDATE')
+ or not has_column_privilege('authenticated','public.website_chat_widgets','enabled','UPDATE')
+ or not has_column_privilege('service_role','public.website_chat_widgets','ice_guardrails_required','UPDATE')
+ then raise exception 'Unsafe ICE widget gate privileges'; end if;
+end $gate_acl$;
+
 alter table public.conversation_turns add column ice_guarded_protocol boolean not null default false;
 create function public.reserve_guarded_conversation_turn(p_widget_id uuid,p_token_hash text,p_event_key text,p_message text) returns jsonb language plpgsql security invoker set search_path='' as $$
 declare s public.website_chat_sessions%rowtype; t public.conversation_turns%rowtype; h text;
