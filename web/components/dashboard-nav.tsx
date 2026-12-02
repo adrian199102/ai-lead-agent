@@ -1,0 +1,33 @@
+'use client'
+import { useEffect, useState } from 'react'
+import { LayoutDashboard, Users, MessagesSquare, Settings } from 'lucide-react'
+
+const items = [
+ {id:'overview',label:'Overview',Icon:LayoutDashboard},
+ {id:'leads',label:'Leads',Icon:Users},
+ {id:'conversations',label:'Conversations',Icon:MessagesSquare},
+ {id:'human-follow-ups',label:'Follow-ups',Icon:Settings},
+ {id:'human-reviews',label:'Human reviews',Icon:Settings},
+]
+export function DashboardNav({hasWorkspace}:{hasWorkspace:boolean}) {
+ const [active,setActive]=useState('overview')
+ useEffect(()=>{
+  let frame=0
+  const update=()=>{
+   const sections=items.filter(i=>i.id!=='overview').map(i=>({id:i.id,top:document.getElementById(i.id)?.getBoundingClientRect().top})).filter((i):i is {id:string;top:number}=>typeof i.top==='number').sort((a,b)=>a.top-b.top)
+   const current=sections.filter(i=>i.top<=Math.min(100,window.innerHeight/4)) .slice(-1)[0]
+   const bottom=window.scrollY>0 && window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-2
+   setActive(bottom&&sections.length?sections[sections.length-1].id:current?.id||'overview')
+  }
+  const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update)}
+  const hash=()=>{const id=window.location.hash.slice(1);if(items.some(i=>i.id===id)&&document.getElementById(id))setActive(id);schedule()}
+  hash()
+  window.addEventListener('scroll',schedule,{passive:true})
+  window.addEventListener('resize',schedule)
+  window.addEventListener('hashchange',hash)
+  const observer=new ResizeObserver(schedule)
+  observer.observe(document.documentElement)
+  return()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule);window.removeEventListener('hashchange',hash)}
+ },[hasWorkspace])
+ return <nav aria-label="Dashboard sections" className="mt-12 space-y-3 text-sm">{items.filter(i=>hasWorkspace||i.id==='overview').map(({id,label,Icon})=><a key={id} href={'#'+id} onClick={()=>setActive(id)} aria-current={active===id?'location':undefined} className={'flex items-center gap-3 rounded-xl p-3 '+(active===id?'bg-indigo-50 font-semibold text-indigo-700 hover:bg-indigo-100':'text-slate-500 hover:bg-slate-50 hover:text-indigo-700')}><Icon size={18}/>{label}</a>)}</nav>
+}
