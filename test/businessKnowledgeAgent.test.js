@@ -54,3 +54,21 @@ test('unknown business information policy keeps ordinary inquiries active while 
  assert.equal(result.productive,true)
  assert.equal(result.fallback,false)
 })
+
+test('four ordinary knowledge inquiries fit conservative admission budget using observed QA usage',async()=>{
+ const questions=['Do you also provide website development?','How much does your email marketing automation service cost?','Can you guarantee a 50% increase in sales?','What services do you offer?']
+ const replies=['We offer CRM implementation, email marketing automation, customer journey development, audience segmentation, and campaign optimization. I do not have confirmed information about website development. Can I help you with these services?', "I do not have specific pricing information for email marketing automation. Can you share more about your project needs or goals?", "I cannot confirm or promise a 50% increase in sales. We offer campaign optimization and audience segmentation. Could you share your sales goals and current challenges?",'We offer CRM implementation, email marketing automation, customer journey development, audience segmentation, and campaign optimization.']
+ const usage=[671,738,835,850]
+ const knowledge=['Our services: We provide CRM implementation, email marketing automation, customer journey development, audience segmentation and campaign optimization.']
+ let spent=0,calls=0
+ const history=[]
+ for(let i=0;i<questions.length;i++){
+  const client={chat:{completions:{create:async()=>{calls++;return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply:replies[i],intent:'services',budget:null,timeline:null,requiresHumanReview:false,productive:true})}}],usage:{total_tokens:usage[i]}}}}}}
+  const result=await conversationAgent({message:questions[i],history,knowledge},{client,assessQuality:true,authorize:async n=>({allow:spent+n<=7000,reason:'token_limit'})})
+  assert.equal(result.denied,undefined,'turn '+(i+1)+' must be admitted')
+  assert.equal(result.fallback,false)
+  spent+=usage[i]
+  history.push({direction:'inbound',message:questions[i]},{direction:'outbound',message:replies[i]})
+ }
+ assert.equal(calls,4)
+})
