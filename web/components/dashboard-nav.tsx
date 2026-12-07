@@ -5,6 +5,7 @@ import { LayoutDashboard, Users, MessagesSquare, Settings } from 'lucide-react'
 const items = [
  {id:'overview',label:'Overview',Icon:LayoutDashboard},
  {id:'leads',label:'Leads',Icon:Users},
+ {id:'business-knowledge',label:'Business knowledge',Icon:Settings},
  {id:'conversations',label:'Conversations',Icon:MessagesSquare},
  {id:'human-follow-ups',label:'Follow-ups',Icon:Settings},
  {id:'human-reviews',label:'Human reviews',Icon:Settings},
