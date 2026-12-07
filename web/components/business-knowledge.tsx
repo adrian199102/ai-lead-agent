@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { browserClient } from '@/lib/supabase/browser'
 
 const categories = ['service','product','pricing','faq','policy'] as const
@@ -16,6 +16,11 @@ export function BusinessKnowledge({businessId,role}:{businessId:string;role:stri
  const [error,setError]=useState('')
  const [notice,setNotice]=useState('')
  const [reload,setReload]=useState(0)
+ const editorRef=useRef<HTMLFormElement>(null)
+ const titleRef=useRef<HTMLInputElement>(null)
+ useEffect(()=>{
+  if(editing){editorRef.current?.scrollIntoView({block:'center',behavior:'auto'});titleRef.current?.focus({preventScroll:true})}
+ },[editing])
  const canEdit=role==='owner'||role==='admin'
  const activeCount=rows.filter(r=>r.is_active).length
  useEffect(()=>{
@@ -55,11 +60,11 @@ export function BusinessKnowledge({businessId,role}:{businessId:string;role:stri
     <p className="mt-2 whitespace-pre-wrap break-words text-sm">{r.content}</p>
     {canEdit&&<button type="button" disabled={busy} className="mt-2 text-sm font-semibold text-indigo-600" onClick={()=>{setEditing(r.id);setDraft({category:r.category,title:r.title,content:r.content,is_active:r.is_active});setNotice('');setError('')}}>Edit</button>}
    </div>)}</div>
-   {canEdit?<form className="mt-6 space-y-3 rounded-xl border p-4" onSubmit={e=>{e.preventDefault();void save()}}>
+   {canEdit?<form ref={editorRef} className="mt-6 space-y-3 rounded-xl border p-4" onSubmit={e=>{e.preventDefault();void save()}}>
     <h3 className="font-semibold">{editing?'Edit knowledge':'Add knowledge'}</h3>
     <fieldset disabled={busy} className="space-y-3">
      <label className="block text-sm">Category<select className="mt-1 block w-full rounded-lg border p-2" value={draft.category} onChange={e=>setDraft(d=>({...d,category:e.target.value as Category}))}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
-     <label className="block text-sm">Title<input required maxLength={100} className="mt-1 block w-full rounded-lg border p-2" value={draft.title} onChange={e=>setDraft(d=>({...d,title:e.target.value}))}/></label>
+     <label className="block text-sm">Title<input ref={titleRef} required maxLength={100} className="mt-1 block w-full rounded-lg border p-2" value={draft.title} onChange={e=>setDraft(d=>({...d,title:e.target.value}))}/></label>
      <label className="block text-sm">Approved content<textarea required maxLength={380} rows={4} className="mt-1 block w-full rounded-lg border p-2" value={draft.content} onChange={e=>setDraft(d=>({...d,content:e.target.value}))}/><span className="text-xs text-slate-500">{draft.content.length}/380</span></label>
      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.is_active} onChange={e=>setDraft(d=>({...d,is_active:e.target.checked}))}/>Active — available to the AI agent</label>
      <div className="flex gap-3"><button type="submit" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy?'Saving…':'Save knowledge'}</button>{editing&&<button type="button" onClick={reset} className="text-sm">Cancel</button>}</div>
