@@ -73,6 +73,12 @@ jobs:
           for name in ice_guardrail_state ice_human_handover ice_guarded_completion ice_monitoring; do
             psql -v ON_ERROR_STOP=1 -f "supabase/drafts/$name.sql"
           done
+      - name: Business knowledge management regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202130000_business_knowledge_management.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/business_knowledge_management.sql
       - name: Concurrent human escalation completion
         shell: bash
         run: |
