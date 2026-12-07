@@ -79,6 +79,37 @@ jobs:
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202130000_business_knowledge_management.sql
           psql -v ON_ERROR_STOP=1 -f supabase/tests/business_knowledge_management.sql
+      - name: Concurrent business knowledge activation
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          b=$(q "insert into businesses(name) values('BKL concurrency QA') returning id")
+          u=$(q "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'bkl-race@example.invalid',now()) returning id")
+          q "insert into business_memberships(business_id,user_id,role) values('$b','$u','owner'); insert into business_knowledge(business_id,category,title,content,is_active) select '$b','faq','QA '||i,'QA fact',true from generate_series(1,9) i"
+          prefix="set local role authenticated; select set_config('request.jwt.claim.sub','$u',true);"
+          first="select public.save_business_knowledge('$b',null,'faq','Race A','QA',true)"
+          second="select public.save_business_knowledge('$b',null,'faq','Race B','QA',true)"
+          PGAPPNAME=bkl-first q "begin; $prefix $first; select pg_sleep(8); commit" >/tmp/bkl-first.log &
+          a=$!
+          for i in {1..100}; do
+            [[ $(q "select count(*) from pg_stat_activity where application_name='bkl-first' and wait_event='PgSleep'") == 1 ]] && break
+            sleep .05
+          done
+          [[ $(q "select count(*) from pg_stat_activity where application_name='bkl-first' and wait_event='PgSleep'") == 1 ]]
+          PGAPPNAME=bkl-second psql -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "begin; $prefix $second; commit" >/tmp/bkl-second.log 2>&1 &
+          c=$!
+          blocked=0
+          for i in {1..100}; do
+            if [[ $(q "select count(*) from pg_stat_activity where application_name='bkl-second' and cardinality(pg_blocking_pids(pid))>0") == 1 ]]; then blocked=1; break; fi
+            sleep .05
+          done
+          wait "$a"
+          if wait "$c"; then echo "Unexpected concurrent activation success"; exit 1; fi
+          [[ "$blocked" == 1 ]]
+          grep -q '22023' /tmp/bkl-second.log
+          [[ $(q "select count(*) from business_knowledge where business_id='$b' and is_active") == 10 ]]
+          echo "BKL-014 passed with observed lock contention"
       - name: Concurrent human escalation completion
         shell: bash
         run: |
