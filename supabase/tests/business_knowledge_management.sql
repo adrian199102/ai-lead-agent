@@ -2,7 +2,7 @@
 -- All fixture writes are rolled back.
 begin;
 do $$
-declare a record; b record; ba uuid; bb uuid; ua uuid:=gen_random_uuid(); ub uuid:=gen_random_uuid(); uv uuid:=gen_random_uuid(); ug uuid:=gen_random_uuid(); ud uuid:=gen_random_uuid(); r uuid; k public.business_knowledge; i integer;
+declare a record; b record; ba uuid; bb uuid; ua uuid:=gen_random_uuid(); ub uuid:=gen_random_uuid(); uv uuid:=gen_random_uuid(); ug uuid:=gen_random_uuid(); ud uuid:=gen_random_uuid(); r uuid; k public.business_knowledge; i integer; w uuid; h text; lease uuid; facts jsonb;
 begin
  insert into public.businesses(name) values('BKL isolated A') returning id into ba;
  -- Explicit records avoid relying on unrelated test fixtures.
@@ -78,6 +78,15 @@ begin
  raise exception 'BKL-006 write failed';
  exception when insufficient_privilege then null; end;
  execute 'reset role';
+ insert into public.business_knowledge(business_id,category,title,content,is_active) values(bb,'faq','Foreign fact','Must not leak',true);
+ insert into public.website_chat_widgets(business_id,enabled) values(ba,true) returning id into w;
+ h:=replace(gen_random_uuid()::text,'-','')||replace(gen_random_uuid()::text,'-','');
+ insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,ba,h,now()+interval '10 minutes','email','bkl-context@example.invalid',true,now());
+ lease:=(public.reserve_conversation_turn(w,h,'bkl-context-001','QA')->>'id')::uuid;
+ facts:=public.get_conversation_context(lease)->'knowledge';
+ if facts is null or jsonb_array_length(facts)<>10 then raise exception 'BKL-004 active count failed: %',facts; end if;
+ if exists(select 1 from jsonb_array_elements_text(facts) x(value) where x.value not like 'QA %: QA fact') then raise exception 'BKL-004 inactive or foreign knowledge leaked: %',facts; end if;
+ raise notice 'BKL-004 passed';
  raise notice 'BKL-001/002/003/005/006/007/008/013/015 passed';
 end $$;
 rollback;
