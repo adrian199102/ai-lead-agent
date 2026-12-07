@@ -2,12 +2,15 @@
 -- All fixture writes are rolled back.
 begin;
 do $$
-declare a record; b record; k public.business_knowledge; i integer;
+declare a record; b record; ba uuid; bb uuid; ua uuid:=gen_random_uuid(); ub uuid:=gen_random_uuid(); k public.business_knowledge; i integer;
 begin
- select business_id,user_id into a from public.business_memberships where role='owner' limit 1;
- select business_id,user_id into b from public.business_memberships where role='owner' and business_id<>a.business_id and user_id<>a.user_id and not exists(select 1 from public.business_memberships m where m.business_id=a.business_id and m.user_id=business_memberships.user_id) limit 1;
- if a.user_id is null or b.user_id is null then raise exception 'Test requires two isolated owner fixtures'; end if;
- if exists(select 1 from public.business_knowledge where business_id=a.business_id and is_active) then raise exception 'Test requires empty active knowledge fixture'; end if;
+ insert into public.businesses(name) values('BKL isolated A') returning id into ba;
+ -- Explicit records avoid relying on unrelated test fixtures.
+ insert into public.businesses(name) values('BKL isolated B') returning id into bb;
+ insert into auth.users(id,email,email_confirmed_at) values(ua,ua::text||'@example.invalid',now()),(ub,ub::text||'@example.invalid',now());
+ insert into public.business_memberships(business_id,user_id,role) values(ba,ua,'owner'),(bb,ub,'owner');
+ select ba as business_id,ua as user_id into a;
+ select bb as business_id,ub as user_id into b;
  if has_function_privilege('anon','public.list_business_knowledge(uuid)','EXECUTE') or has_function_privilege('anon','public.save_business_knowledge(uuid,uuid,text,text,text,boolean)','EXECUTE') then raise exception 'BKL-007 failed'; end if;
  perform set_config('request.jwt.claim.sub',a.user_id::text,true);
  perform set_config('request.jwt.claims',json_build_object('sub',a.user_id,'role','authenticated')::text,true);
