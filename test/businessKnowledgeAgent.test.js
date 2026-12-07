@@ -38,3 +38,19 @@ test('knowledge request denied by ICE never calls model',async()=>{
  assert.equal(result.denied,true)
  assert.equal(result.guardrailReason,'token_limit')
 })
+
+test('unknown business information policy keeps ordinary inquiries active while preserving human handover',async()=>{
+ let prompt
+ const client={chat:{completions:{create:async request=>{
+  prompt=request.messages[0].content
+  return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply:"I do not have confirmed pricing information. What are your requirements?",intent:'pricing',budget:null,timeline:null,requiresHumanReview:false,productive:true})}}]}
+ }}}}
+ const result=await conversationAgent({message:'How much does email automation cost?',knowledge:['Service: email automation']},{client,assessQuality:true,authorize:async()=>({allow:true})})
+ assert.match(prompt,/keep requiresHumanReview false unless the customer requests human assistance/)
+ assert.match(prompt,/Never treat missing knowledge alone as a reason to pause AI assistance/)
+ assert.match(prompt,/Set requiresHumanReview true for direct or indirect requests to reach a human/)
+ assert.doesNotMatch(prompt,/Flag unavailable business-specific answers for review/)
+ assert.equal(result.requiresHumanReview,false)
+ assert.equal(result.productive,true)
+ assert.equal(result.fallback,false)
+})
