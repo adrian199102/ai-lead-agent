@@ -19,3 +19,8 @@ const cases=[
  ['empty input',{},'discover_requirements','intent_unmapped']
 ]
 for(const [name,input,action,reason] of cases) test(name,()=>assert.deepEqual(selectSalesAction(input),{action,reason}))
+
+test('human review takes precedence over ordinary quality flags',()=>assert.deepEqual(selectSalesAction({result:{requiresHumanReview:true,productive:false,fallback:true}}),{action:'human_review',reason:'review_requested'}))
+test('explicit summary request survives unknown model intent',()=>assert.deepEqual(selectSalesAction({message:'Can you summarize my requirements?',result:{intent:'unknown'}}),{action:'summarize',reason:'summary_requested'}))
+test('extracted constraints survive unknown model intent',()=>assert.deepEqual(selectSalesAction({result:{intent:'other',budget:'PHP 50000'},state:{timeline:'three months'}}),{action:'review_requirements',reason:'constraints_recorded'}))
+test('inquiry remains higher priority than extracted constraints',()=>assert.deepEqual(selectSalesAction({result:{intent:'pricing_inquiry',budget:'PHP 50000'}}),{action:'answer_inquiry',reason:'customer_question'}))
