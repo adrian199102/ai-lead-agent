@@ -490,7 +490,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          psql -v ON_ERROR_STOP=1 -f supabase/drafts/ice_reason_aware_handover.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208130000_ice_reason_aware_handover.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
           do $qa$
