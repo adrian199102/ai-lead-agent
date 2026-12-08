@@ -556,7 +556,7 @@ jobs:
           grant select, insert, update, delete on all tables in schema public to service_role;
           grant usage on schema extensions to service_role;
           grant usage, select on all sequences in schema public to service_role;
-          do $ begin if not has_table_privilege('service_role','public.website_chat_sessions','SELECT,UPDATE') then raise exception 'CI service role grants missing'; end if; end $;
+          do $permissions$ begin if not has_table_privilege('service_role','public.website_chat_sessions','SELECT') or not has_table_privilege('service_role','public.website_chat_sessions','UPDATE') then raise exception 'CI service role grants missing'; end if; end $permissions$;
           do $qa$
           declare b uuid; w uuid; s uuid; l uuid; u uuid:=gen_random_uuid(); h text:=repeat('e',64); r jsonb; replay jsonb; msg text:='Please explain your services.';
           begin
