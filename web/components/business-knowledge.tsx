@@ -67,6 +67,7 @@ export function BusinessKnowledge({businessId,role}:{businessId:string;role:stri
      <label className="block text-sm">Title<input ref={titleRef} required maxLength={100} className="mt-1 block w-full rounded-lg border p-2" value={draft.title} onChange={e=>setDraft(d=>({...d,title:e.target.value}))}/></label>
      <label className="block text-sm">Approved content<textarea required maxLength={380} rows={4} className="mt-1 block w-full rounded-lg border p-2" value={draft.content} onChange={e=>setDraft(d=>({...d,content:e.target.value}))}/><span className="text-xs text-slate-500">{draft.content.length}/380</span></label>
      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.is_active} onChange={e=>setDraft(d=>({...d,is_active:e.target.checked}))}/>Active — available to the AI agent</label>
+     <p className="text-xs text-slate-500">Inactive records are excluded from future AI context. Previously sent conversation messages are not changed.</p>
      <div className="flex gap-3"><button type="submit" className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy?'Saving…':'Save knowledge'}</button>{editing&&<button type="button" onClick={reset} className="text-sm">Cancel</button>}</div>
     </fieldset>
    </form>:<p className="mt-4 text-sm text-slate-500">Read-only access. Only owners and administrators can edit knowledge.</p>}
