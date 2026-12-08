@@ -50,7 +50,7 @@ export function validateGrounding(reply,input,history=[]) {
       const subject=a??b
       const normalized=normalizeReply(subject)
       // Preserve an explicit customer selection when the exact subject is supported.
-      if(inbound.some(m=>/\b(?:i want|i choose|i selected|i prefer|i am interested in|i have decided on)\b/.test(m)&&m.includes(normalized))) return whole
+      if(inbound.some(m=>/^(?:i want|i choose|i selected|i prefer|i am interested in|i have decided on)\s+/.test(m) && m.replace(/^(?:i want|i choose|i selected|i prefer|i am interested in|i have decided on)\s+/,'')===normalized) && !inbound.some(m=>m.includes(normalized)&&/\b(?:not|never|no longer|don t|do not|changed my mind|instead)\b/.test(m))) return whole
       return 'A potential option discussed is '+subject
     })
   }
