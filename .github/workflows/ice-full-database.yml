@@ -517,6 +517,15 @@ jobs:
             if (select m.message from public.messages m join public.conversation_turns t on t.outbound_message_id=m.id where t.lease_id=l) is distinct from r->>'reply' then raise exception 'Persisted reply mismatch'; end if;
             if (select count(*) from public.human_follow_ups where lead_id=(r->>'leadId')::uuid and assigned_to=u and status='open')<>1 then raise exception 'Owner assignment missing'; end if;
             if public.reserve_guarded_conversation_turn(w,h,'reason-test-001',msg)->'result' is distinct from r then raise exception 'Replay mismatch'; end if;
+            if reason='token_limit' then
+             update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+             l:=(public.reserve_guarded_conversation_turn(w,h,'reason-test-002',msg)->>'id')::uuid;
+             r:=public.reserve_ice_model_attempt(l,500);
+             if r->>'allow' is distinct from 'false' then raise exception 'Suspended session admitted'; end if;
+             r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,null,null,null,null,false,false,false,r->>'reason');
+             if not coalesce((r->>'reply') like 'Your conversation is awaiting human review.%',false) then raise exception 'Pending follow-up wording mismatch: %',r; end if;
+             if (select count(*) from public.human_follow_ups where lead_id=(r->>'leadId')::uuid)<>1 then raise exception 'Duplicate follow-up'; end if;
+            end if;
            end loop;
           end $qa$;
           rollback;
