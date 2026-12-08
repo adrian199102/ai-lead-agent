@@ -37,6 +37,19 @@ export function validateAssistantReply(reply, history, message) {
   }).trim()
   return filtered || 'I’m happy to continue. What else would you like to know?'
 }
+// Conservative wording guard: customer constraints are not evidence of service feasibility.
+export function validateGrounding(reply,input) {
+  let result=reply
+  const fit=/\b(?:within|fits? (?:within )?|aligned with|compatible with|meets?)\s+(?:your|the|this)\s+(?:(?:PHP|USD|EUR|GBP)\s*[\d,.]+\s+)?(?:budget|timeline|timeframe|\d+[- ](?:day|week|month|year)\s+timeline)\b(?:\s+and\s+(?:your\s+)?(?:timeline|timeframe))?/gi
+  let changed=false
+  result=result.replace(fit,()=>{changed=true;return 'subject to confirmation of pricing and scheduling'})
+  if(changed) result=result.replace(/\s+subject to confirmation of pricing and scheduling/g,', subject to confirmation of pricing and scheduling')
+  if(/\b(?:summari[sz]e|summary|recap)\b/i.test(input)){
+    result=result.replace(/\bYou (?:are|have been) interested in\b/gi,'A potential option discussed is')
+      .replace(/\bYou (?:have chosen|have selected|have decided on|want to implement)\b/gi,'A potential option discussed is')
+  }
+  return result
+}
 export async function conversationAgent({message, history=[], state={}, knowledge=[]}, {client, model='gpt-4.1-mini',authorize, assessQuality=false}={}) {
   const input=clean(message,4000)
   if (!input) throw new TypeError('Message required')
@@ -67,8 +80,9 @@ export async function conversationAgent({message, history=[], state={}, knowledg
     if(!reply || typeof parsed.requiresHumanReview!=='boolean' || (assessQuality && typeof parsed.productive!=='boolean')) return {...fallback,usage:completion.usage??null}
     const obviousNoise=assessQuality && isClearlyUnproductive(input)
     const productive=assessQuality?parsed.productive && !obviousNoise:true
-    const validatedReply=assessQuality&&!parsed.requiresHumanReview?validateAssistantReply(reply,history,input):reply
-    const suppressed=validatedReply!==reply
+    const groundedReply=validateGrounding(reply,input)
+    const validatedReply=assessQuality&&!parsed.requiresHumanReview?validateAssistantReply(groundedReply,history,input):groundedReply
+    const suppressed=validatedReply!==groundedReply
     const acceptExtraction=productive && (!suppressed || validatedReply!=='I’m happy to continue. What else would you like to know?') && (!assessQuality || !parsed.requiresHumanReview)
     return {reply:productive?validatedReply:'Could you share what you would like help with?',productive:productive&&(!suppressed||validatedReply!=='I’m happy to continue. What else would you like to know?'),intent:clean(parsed.intent,100)??'unknown',budget:acceptExtraction?clean(parsed.budget,200):null,timeline:acceptExtraction?clean(parsed.timeline,200):null,requiresHumanReview:!obviousNoise && parsed.requiresHumanReview,usage:completion.usage??null,fallback:false}
   } catch {
