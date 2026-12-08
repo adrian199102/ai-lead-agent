@@ -21,3 +21,17 @@ test('release clears local ownership',async()=>{
  const store=createConversationStore({rpc:async(name)=>({data:name==='reserve_conversation_turn'?{status:'reserved',id:'lease'}:true})})
  await store.reserve({message:'Hi'});assert.equal(await store.release('lease'),true);assert.equal(await store.release('lease'),false)
 })
+
+for(const [guardrailsEnabled,salesDecisionsEnabled,expected] of [[false,false,'complete_conversation_turn'],[false,true,'complete_conversation_turn'],[true,false,'complete_guarded_ice_turn'],[true,true,'complete_guarded_ice_turn_with_sales_decision']]){
+ test('sales store routing '+guardrailsEnabled+'/'+salesDecisionsEnabled,async()=>{
+  const calls=[]
+  const saved={reply:'QA',salesDecision:{action:'answer_inquiry',reason:'customer_question'}}
+  const store=createConversationStore({rpc:async(name,args)=>{calls.push([name,args]);return {data:name.startsWith('reserve_')?{status:'reserved',id:'lease'}:saved}}},{guardrailsEnabled,salesDecisionsEnabled})
+  await store.reserve({message:'QA'})
+  assert.deepEqual(await store.commit('lease',{guarded:guardrailsEnabled,reply:'QA',salesDecision:saved.salesDecision}),saved)
+  assert.equal(calls.length,2)
+  assert.equal(calls[1][0],expected)
+  if(guardrailsEnabled&&salesDecisionsEnabled){assert.equal(calls[1][1].p_sales_action,'answer_inquiry');assert.equal(calls[1][1].p_sales_reason,'customer_question')}
+  else assert.equal(Object.hasOwn(calls[1][1],'p_sales_action'),false)
+ })
+}
