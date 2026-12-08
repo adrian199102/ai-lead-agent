@@ -240,9 +240,6 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202115556_ice_explicit_handover.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
-          -- Mirror hosted service_role table privileges only in the disposable CI transaction.
-          grant select, insert, update, delete on all tables in schema public to service_role;
-          grant usage on schema extensions to service_role;
           do $qa$
           declare b uuid; w uuid; s uuid; l uuid; u uuid:=gen_random_uuid(); h text:=repeat('e',64); r jsonb; msg text:='I want to speak to a real person.';
           begin
@@ -555,6 +552,11 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/drafts/sales_decision_persistence.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
+          -- Mirror hosted service_role table privileges only in the disposable CI transaction.
+          grant select, insert, update, delete on all tables in schema public to service_role;
+          grant usage on schema extensions to service_role;
+          grant usage, select on all sequences in schema public to service_role;
+          do $ begin if not has_table_privilege('service_role','public.website_chat_sessions','SELECT,UPDATE') then raise exception 'CI service role grants missing'; end if; end $;
           do $qa$
           declare b uuid; w uuid; s uuid; l uuid; u uuid:=gen_random_uuid(); h text:=repeat('e',64); r jsonb; replay jsonb; msg text:='Please explain your services.';
           begin
