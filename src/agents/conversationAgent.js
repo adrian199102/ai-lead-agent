@@ -8,8 +8,15 @@ export function validateAssistantReply(reply, history, message) {
   const previous=history.filter(x=>x.direction==='outbound' && typeof x.message==='string').slice(-3)
   const normalized=normalizeReply(reply)
   const questions=value=>value.match(/[^.!?]*\?/g)?.map(normalizeReply).filter(x=>x.length>=25)??[]
+  // Narrow qualification-topic matching, not general semantic equivalence.
+  const topic=q=>{
+    if (/\b(?:budget|spending limit|price range|how much (?:can|could|would) you spend)\b/.test(q)) return 'budget'
+    if (/\b(?:timeline|target date|when (?:do|would) you (?:want|need) to (?:start|launch))\b/.test(q)) return 'timeline'
+    if (/\b(?:marketing goals|marketing objectives)\b/.test(q)) return 'marketing_goals'
+    return null
+  }
   const current=questions(reply)
-  const repeated=previous.some(x=>normalizeReply(x.message)===normalized || questions(x.message).some(q=>current.includes(q)))
+  const repeated=previous.some(x=>normalizeReply(x.message)===normalized || questions(x.message).some(q=>current.includes(q) || (topic(q)!==null && current.some(v=>topic(v)===topic(q)))))
   return repeated?'I’m happy to continue. What else would you like to know?':reply
 }
 export async function conversationAgent({message, history=[], state={}, knowledge=[]}, {client, model='gpt-4.1-mini',authorize, assessQuality=false}={}) {
