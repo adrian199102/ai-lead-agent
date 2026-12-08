@@ -45,7 +45,7 @@ export function BusinessKnowledge({businessId,role}:{businessId:string;role:stri
   try{
    const {error}=await browserClient().rpc('save_business_knowledge',{p_business_id:businessId,p_id:editing,p_category:draft.category,p_title:draft.title.trim(),p_content:draft.content.trim(),p_active:draft.is_active})
    if(error){setError(error.code==='22023'?'Invalid content or active knowledge limit reached.': 'Unable to save business knowledge.');return}
-   reset();setNotice('Business knowledge saved.');setReload(n=>n+1)
+   reset();setNotice(draft.is_active?'Business knowledge saved and active.':'Business knowledge saved as inactive.');setReload(n=>n+1)
   }catch{setError('Unable to save business knowledge.')}
   finally{setBusy(false)}
  }
