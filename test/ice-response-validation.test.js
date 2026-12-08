@@ -9,13 +9,13 @@ test('repeated question with new preamble',()=>assert.equal(validateAssistantRep
 test('summary exception',()=>assert.equal(validateAssistantReply(question,history,'Can you summarize?'),question))
 test('unique reply preserved',()=>assert.equal(validateAssistantReply('Of course, we can continue here.',history,'Not yet'),'Of course, we can continue here.'))
 test('inbound text not treated as assistant repetition',()=>assert.equal(validateAssistantReply(question,[{direction:'inbound',message:question}],'Hello'),question))
-test('repetition preserves engagement and usage',async()=>{
+test('repetition preserves engagement and usage but records no progress',async()=>{
  const usage={prompt_tokens:100,completion_tokens:20}
  let calls=0
  const client={chat:{completions:{create:async()=>{calls++;return {usage,choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply:question,productive:true,requiresHumanReview:false,budget:null,timeline:null})}}]}}}}}
  const result=await conversationAgent({message:'Not yet',history},{client,assessQuality:true})
  assert.equal(result.reply,alternative)
- assert.equal(result.productive,true)
+ assert.equal(result.productive,false)
  assert.equal(result.fallback,false)
  assert.deepEqual(result.usage,usage)
  assert.equal(calls,1)
