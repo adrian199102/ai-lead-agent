@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {validateAssistantReply,conversationAgent} from '../src/agents/conversationAgent.js'
+import {validateAssistantReply,conversationAgent,isClearlyUnproductive} from '../src/agents/conversationAgent.js'
 const question='Could you tell me more about your marketing goals?'
 const history=[{direction:'outbound',message:question}]
 const alternative='I’m happy to continue. What else would you like to know?'
@@ -72,4 +72,26 @@ test('new explicit constraints permit revisiting service priority',()=>{
 test('identical previously supplied constraint does not reopen priority question',()=>{
  const message='My budget is PHP 50,000.'
  assert.equal(validateAssistantReply(priorityQuestion,[{direction:'inbound',message},...priorityHistory],message),alternative)
+})
+
+test('live QA noise inputs override even an incorrectly productive model response',async()=>{
+ const messages=['asdf qwer zxcv','qqq zzz xxx','blabla xyzxyz','zxcv asdf qqq']
+ let calls=0
+ const client={chat:{completions:{create:async()=>{calls++;return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply:'CRM can help retention.',productive:true,requiresHumanReview:true,budget:'99999',timeline:'tomorrow'})}}]}}}}}
+ for(const message of messages){
+  assert.equal(isClearlyUnproductive(message),true)
+  const result=await conversationAgent({message,history:[{direction:'inbound',message:'How can CRM help my business?'}]},{client,assessQuality:true})
+  assert.equal(result.productive,false)
+  assert.equal(result.requiresHumanReview,false)
+  assert.equal(result.budget,null)
+  assert.equal(result.timeline,null)
+  assert.equal(result.fallback,false)
+  assert.equal(result.reply,'Could you share what you would like help with?')
+ }
+ assert.equal(calls,4)
+})
+test('conservative noise detector preserves ambiguous, multilingual and legitimate short inputs',()=>{
+ for(const message of ['CRM ERP','SMS API','yes','no','PHP 50000','Not sure yet','Hindi pa po','こんにちは','你好','CRM xxx','asdf','My name is Bla Bla','I need help with xyz']){
+  assert.equal(isClearlyUnproductive(message),false,message)
+ }
 })
