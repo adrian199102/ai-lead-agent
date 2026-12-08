@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { estimateTokenReservation } from '../src/services/tokenReservation.js'
 import { conversationAgent } from '../src/agents/conversationAgent.js'
 
 test('knowledge context is bounded, serialized as data, and authorized before one model call',async()=>{
@@ -21,7 +22,8 @@ test('knowledge context is bounded, serialized as data, and authorized before on
   assert.equal(data.approvedFacts[0],knowledge[0])
   assert.equal(data.approvedFacts[1],knowledge[1])
   assert.ok(data.approvedFacts.every(f=>f.length<=500))
-  assert.equal(allowance,Buffer.byteLength(JSON.stringify(request),'utf8')+256+500)
+  assert.equal(allowance,await estimateTokenReservation(request))
+  assert.ok(allowance<Buffer.byteLength(JSON.stringify(request),'utf8')+256+500)
   assert.equal(options.maxRetries,0)
   assert.match(request.messages[0].content,/not an exhaustive catalog/)
   assert.match(request.messages[0].content,/unless an approved fact explicitly confirms that exclusion/)
