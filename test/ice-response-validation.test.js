@@ -95,3 +95,16 @@ test('conservative noise detector preserves ambiguous, multilingual and legitima
   assert.equal(isClearlyUnproductive(message),false,message)
  }
 })
+
+test('grounding guard qualifies observed unsupported feasibility and summary attribution',async()=>{
+ const {validateGrounding}=await import('../src/agents/conversationAgent.js')
+ const fit='Focusing on CRM implementation combined with email marketing automation could be a strong approach to improve customer retention effectively within your budget and timeline.'
+ assert.match(validateGrounding(fit,'My budget is PHP 50,000.'),/subject to confirmation of pricing and scheduling/)
+ assert.doesNotMatch(validateGrounding(fit,'My budget is PHP 50,000.'),/within your budget/)
+ const summary='Your budget is PHP 50,000 and a starting timeline within three months. You are interested in CRM implementation combined with email marketing automation.'
+ const corrected=validateGrounding(summary,'Can you summarize my requirements so far?')
+ assert.match(corrected,/PHP 50,000/)
+ assert.match(corrected,/within three months/)
+ assert.match(corrected,/A potential option discussed is CRM implementation/)
+ assert.equal(validateGrounding('Email automation can send personalized emails.','How can email automation help?'),'Email automation can send personalized emails.')
+})
