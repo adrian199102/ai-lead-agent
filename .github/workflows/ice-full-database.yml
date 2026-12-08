@@ -581,6 +581,17 @@ jobs:
            r:=public.complete_guarded_ice_turn_with_sales_decision(l,msg,'QA',null,null,null,null,null,null,false,false,false,'token_limit','recommend_solution','recommendation_requested');
            if r#>>'{salesDecision,action}' is distinct from 'human_review' or r#>>'{salesDecision,reason}' is distinct from 'persisted_handover' then raise exception 'Database override missing: %',r; end if;
            if (select result from public.conversation_turns where lease_id=l) is distinct from r then raise exception 'Escalation persistence mismatch'; end if;
+           -- A different widget cannot reserve this tenant's session token.
+           begin
+            perform public.reserve_guarded_conversation_turn(gen_random_uuid(),h,'sales-test-003',msg);
+            raise exception 'Foreign widget accepted';
+           exception when insufficient_privilege then null; end;
+           -- Closed sessions must not gain decision metadata or outbound messages.
+           update public.website_chat_sessions set ice_status='completed',last_message_at=now()-interval '2 seconds' where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'sales-test-004',msg)->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,500)->>'reason' is distinct from 'completed' then raise exception 'Expected closed denial'; end if;
+           r:=public.complete_guarded_ice_turn_with_sales_decision(l,msg,'QA',null,null,null,null,null,null,false,false,false,'completed','recommend_solution','recommendation_requested');
+           if r ? 'salesDecision' or exists(select 1 from public.conversation_turns where lease_id=l and (outbound_message_id is not null or status='completed')) then raise exception 'Closed turn persisted decision'; end if;
           end $qa$;
           rollback;
           SQL
