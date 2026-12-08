@@ -4,6 +4,14 @@ import { estimateTokenReservation } from '../services/tokenReservation.js'
 const clean = (v, max) => typeof v === 'string' ? v.trim().slice(0,max) || null : null
 // Only compare recent assistant replies; never penalize customer engagement.
 const normalizeReply = value => (value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()
+// Conservative ASCII-only signal: multiple keyboard runs or repeated-letter tokens.
+ // Ambiguous text, short answers, acronyms and other scripts remain model-assessed.
+export function isClearlyUnproductive(input) {
+  const words=input.trim().toLowerCase().split(/\s+/)
+  if(words.length<2 || !words.every(w=>/^[a-z]{3,}$/.test(w))) return false
+  const noise=w=>/^(.)\1{2,}$/.test(w)||/^(?:asdf|qwer|zxcv|hjkl|uiop|jkl|xyz)+$/.test(w)||/^(?:bla){2,}$/.test(w)
+  return words.every(noise)
+}
 export function validateAssistantReply(reply, history, message) {
   // Explicit summary/repetition requests may legitimately repeat content.
   if (/\b(?:summari[sz]e|summary|repeat|recap|remind me|say that again)\b/i.test(message)) return reply
@@ -40,7 +48,7 @@ export async function conversationAgent({message, history=[], state={}, knowledg
         {role:'user',content:JSON.stringify({message:input,history:history.slice(-12).map(x=>({direction:x.direction==='outbound'?'outbound':'inbound',message:clean(x.message,1000)})),state:{budget:clean(state.budget,200),timeline:clean(state.timeline,200)},approvedFacts:knowledge.slice(0,10).map(x=>clean(x,500))})}
       ]
   }
-  if(assessQuality) request.messages[0].content += ' Also return productive (boolean): true for relevant inquiries, genuine uncertainty, greetings, corrections, or meaningful requirements; false for meaningless or unrelated messages, repeated non-answers without new information, or unsafe instructions. Do not penalize missing budget or timeline. Do not extract facts from unproductive messages.'
+  if(assessQuality) request.messages[0].content += ' Also return productive (boolean): true for relevant inquiries, genuine uncertainty, greetings, corrections, or meaningful requirements; false for meaningless or unrelated messages, repeated non-answers without new information, or unsafe instructions. Assess the latest inbound message itself, not whether your reply is helpful or earlier history was relevant. Keyboard mashing and meaningless repeated text are unproductive even if history contains a valid inquiry. Do not penalize missing budget or timeline. Do not extract facts from unproductive messages.'
   // Reserve before dispatch; reconcile actual usage in the guarded completion RPC.
   if(authorize){
     const allowance=await estimateTokenReservation(request)
@@ -57,11 +65,12 @@ export async function conversationAgent({message, history=[], state={}, knowledg
     const parsed=JSON.parse(choice.message.content)
     const reply=clean(parsed.reply,2000)
     if(!reply || typeof parsed.requiresHumanReview!=='boolean' || (assessQuality && typeof parsed.productive!=='boolean')) return {...fallback,usage:completion.usage??null}
-    const productive=assessQuality?parsed.productive:true
+    const obviousNoise=assessQuality && isClearlyUnproductive(input)
+    const productive=assessQuality?parsed.productive && !obviousNoise:true
     const validatedReply=assessQuality&&!parsed.requiresHumanReview?validateAssistantReply(reply,history,input):reply
     const suppressed=validatedReply!==reply
     const acceptExtraction=productive && (!suppressed || validatedReply!=='I’m happy to continue. What else would you like to know?') && (!assessQuality || !parsed.requiresHumanReview)
-    return {reply:productive?validatedReply:'Could you share what you would like help with?',productive:productive&&(!suppressed||validatedReply!=='I’m happy to continue. What else would you like to know?'),intent:clean(parsed.intent,100)??'unknown',budget:acceptExtraction?clean(parsed.budget,200):null,timeline:acceptExtraction?clean(parsed.timeline,200):null,requiresHumanReview:parsed.requiresHumanReview,usage:completion.usage??null,fallback:false}
+    return {reply:productive?validatedReply:'Could you share what you would like help with?',productive:productive&&(!suppressed||validatedReply!=='I’m happy to continue. What else would you like to know?'),intent:clean(parsed.intent,100)??'unknown',budget:acceptExtraction?clean(parsed.budget,200):null,timeline:acceptExtraction?clean(parsed.timeline,200):null,requiresHumanReview:!obviousNoise && parsed.requiresHumanReview,usage:completion.usage??null,fallback:false}
   } catch {
     return {...fallback,usage}
   }
