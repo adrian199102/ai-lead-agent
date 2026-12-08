@@ -42,8 +42,10 @@ export async function conversationAgent({message, history=[], state={}, knowledg
     const reply=clean(parsed.reply,2000)
     if(!reply || typeof parsed.requiresHumanReview!=='boolean' || (assessQuality && typeof parsed.productive!=='boolean')) return {...fallback,usage:completion.usage??null}
     const productive=assessQuality?parsed.productive:true
-    const acceptExtraction=productive && (!assessQuality || !parsed.requiresHumanReview)
-    return {reply:productive?(assessQuality&&!parsed.requiresHumanReview?validateAssistantReply(reply,history,input):reply):'Could you share what you would like help with?',productive,intent:clean(parsed.intent,100)??'unknown',budget:acceptExtraction?clean(parsed.budget,200):null,timeline:acceptExtraction?clean(parsed.timeline,200):null,requiresHumanReview:parsed.requiresHumanReview,usage:completion.usage??null,fallback:false}
+    const validatedReply=assessQuality&&!parsed.requiresHumanReview?validateAssistantReply(reply,history,input):reply
+    const suppressed=validatedReply!==reply
+    const acceptExtraction=productive && !suppressed && (!assessQuality || !parsed.requiresHumanReview)
+    return {reply:productive?validatedReply:'Could you share what you would like help with?',productive:productive&&!suppressed,intent:clean(parsed.intent,100)??'unknown',budget:acceptExtraction?clean(parsed.budget,200):null,timeline:acceptExtraction?clean(parsed.timeline,200):null,requiresHumanReview:parsed.requiresHumanReview,usage:completion.usage??null,fallback:false}
   } catch {
     return {...fallback,usage}
   }
