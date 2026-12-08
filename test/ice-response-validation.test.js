@@ -60,3 +60,16 @@ test('summary request carries latest intent and stored qualification with explic
  assert.equal(result.productive,true)
  assert.equal(calls,1)
 })
+
+const priorityHistory=[{direction:'outbound',message:"Do you have a particular area you'd like to start with or specific challenges you're facing?"}]
+const priorityQuestion="Could you tell me which specific area you'd like to prioritize first?"
+test('observed priority paraphrase suppressed without new constraints',()=>{
+ assert.equal(validateAssistantReply('Thanks for clarifying. '+priorityQuestion,priorityHistory,'I am not sure yet'),'Thanks for clarifying.')
+})
+test('new explicit constraints permit revisiting service priority',()=>{
+ assert.equal(validateAssistantReply(priorityQuestion,priorityHistory,'My budget is PHP 50,000 and I want to start within three months.'),priorityQuestion)
+})
+test('identical previously supplied constraint does not reopen priority question',()=>{
+ const message='My budget is PHP 50,000.'
+ assert.equal(validateAssistantReply(priorityQuestion,[{direction:'inbound',message},...priorityHistory],message),alternative)
+})
