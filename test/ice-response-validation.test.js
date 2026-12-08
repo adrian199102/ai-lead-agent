@@ -38,3 +38,25 @@ test('useful answer and explicit extraction survive question removal',async()=>{
  assert.equal(result.budget,'PHP 50,000')
  assert.equal(result.timeline,'within three months')
 })
+
+test('summary request carries latest intent and stored qualification with explicit feasibility constraints',async()=>{
+ let request,calls=0
+ const reply='Business: small retail business. Goal: customer retention. Budget: PHP 50,000. Target start: within three months. Pricing and feasibility are not confirmed.'
+ const client={chat:{completions:{create:async r=>{request=r;calls++;return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply,productive:true,requiresHumanReview:false,budget:null,timeline:null})}}]}}}}}
+ const result=await conversationAgent({message:'Can you summarize my requirements so far?',history:[{direction:'inbound',message:'I run a small retail business and need help improving customer retention.'},{direction:'outbound',message:'Email automation can help retention.'}],state:{budget:'PHP 50,000',timeline:'within three months'},knowledge:['We provide email marketing automation.']},{client,assessQuality:true})
+ const prompt=request.messages[0].content
+ const context=JSON.parse(request.messages[1].content)
+ assert.match(prompt,/budget fit, delivery feasibility/)
+ assert.match(prompt,/list known customer needs, goals, budget and timeline/)
+ assert.match(prompt,/do not repeat the prior service explanation or ask a question/)
+ assert.match(prompt,/Distinguish target start from delivery date/)
+ assert.match(prompt,/Never imply administrative write access/)
+ assert.equal(context.message,'Can you summarize my requirements so far?')
+ assert.deepEqual(context.state,{budget:'PHP 50,000',timeline:'within three months'})
+ assert.deepEqual(context.approvedFacts,['We provide email marketing automation.'])
+ assert.equal(result.reply,reply)
+ assert.equal(result.budget,null)
+ assert.equal(result.timeline,null)
+ assert.equal(result.productive,true)
+ assert.equal(calls,1)
+})
