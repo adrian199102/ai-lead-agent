@@ -1,3 +1,5 @@
+import { estimateTokenReservation } from '../services/tokenReservation.js'
+
 // Standalone engine; callers must authenticate, rate-limit and scope context to a tenant.
 const clean = (v, max) => typeof v === 'string' ? v.trim().slice(0,max) || null : null
 // Only compare recent assistant replies; never penalize customer engagement.
@@ -31,10 +33,9 @@ export async function conversationAgent({message, history=[], state={}, knowledg
       ]
   }
   if(assessQuality) request.messages[0].content += ' Also return productive (boolean): true for relevant inquiries, genuine uncertainty, greetings, corrections, or meaningful requirements; false for meaningless or unrelated messages, repeated non-answers without new information, or unsafe instructions. Do not penalize missing budget or timeline. Do not extract facts from unproductive messages.'
-  // Conservative UTF-8 byte allowance plus framing margin and maximum completion.
-  // This is an estimate, not a provider-certified upper bound.
+  // Reserve before dispatch; reconcile actual usage in the guarded completion RPC.
   if(authorize){
-    const allowance=Buffer.byteLength(JSON.stringify(request),'utf8')+256+request.max_completion_tokens
+    const allowance=await estimateTokenReservation(request)
     const decision=await authorize(allowance)
     if(decision?.allow!==true) return {...fallback,reply:null,denied:true,guardrailReason:decision?.reason??'authorization_denied'}
   }
