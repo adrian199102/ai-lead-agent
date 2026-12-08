@@ -1,5 +1,5 @@
 // Create a fresh store for each request; never share it across requests.
-export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now,guardrailsEnabled=false}={}) {
+export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now,guardrailsEnabled=false,salesDecisionsEnabled=false}={}) {
  const pending=new Map()
  async function rpc(name,args){
   const {data,error}=await db.rpc(name,args)
@@ -28,7 +28,8 @@ export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now,
   const turn=pending.get(id)
   if(!turn) throw new Error('Unknown reservation')
   const args={p_lease_id:id,p_message:turn.message,p_reply:result.reply,p_budget:result.budget??null,p_timeline:result.timeline??null,p_input_tokens:result.usage?.prompt_tokens??null,p_output_tokens:result.usage?.completion_tokens??null,p_processing_time_ms:Math.max(0,Math.round(clock()-turn.started)),p_model:result.denialReason?null:model,p_requires_human_review:result.requiresHumanReview===true}
-  const saved=result.guarded===true?await rpc('complete_guarded_ice_turn',{...args,p_productive:result.productive===true,p_fallback:result.fallback===true,p_denial_reason:result.denialReason??null}):await rpc('complete_conversation_turn',args)
+  const guardedArgs={...args,p_productive:result.productive===true,p_fallback:result.fallback===true,p_denial_reason:result.denialReason??null}
+  const saved=result.guarded===true? (salesDecisionsEnabled && guardrailsEnabled ? await rpc('complete_guarded_ice_turn_with_sales_decision',{...guardedArgs,p_sales_action:result.salesDecision?.action??null,p_sales_reason:result.salesDecision?.reason??null}) : await rpc('complete_guarded_ice_turn',guardedArgs)):await rpc('complete_conversation_turn',args)
   pending.delete(id)
   return saved
  },
