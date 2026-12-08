@@ -20,3 +20,7 @@ test('repetition preserves engagement and usage but records no progress',async()
  assert.deepEqual(result.usage,usage)
  assert.equal(calls,1)
 })
+
+test('paraphrased marketing goals question is suppressed',()=>assert.equal(validateAssistantReply('What are your main marketing objectives?',history,'Not sure'),alternative))
+test('different qualification topic remains available',()=>assert.equal(validateAssistantReply('What is your estimated project budget?',history,'I want more leads'),'What is your estimated project budget?'))
+test('paraphrased budget question is suppressed',()=>assert.equal(validateAssistantReply('What is your expected price range?',[{direction:'outbound',message:'What is your estimated project budget?'}],'Not sure'),alternative))
