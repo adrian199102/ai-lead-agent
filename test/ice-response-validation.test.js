@@ -108,3 +108,16 @@ test('grounding guard qualifies observed unsupported feasibility and summary att
  assert.match(corrected,/A potential option discussed is CRM implementation/)
  assert.equal(validateGrounding('Email automation can send personalized emails.','How can email automation help?'),'Email automation can send personalized emails.')
 })
+
+test('summary preserves exact explicit selections but not service inquiries',async()=>{
+ const {validateGrounding}=await import('../src/agents/conversationAgent.js')
+ const reply='You are interested in CRM implementation.'
+ const input='Can you summarize my requirements?'
+ for(const message of ['I want CRM implementation.','I prefer CRM implementation.','I am interested in CRM implementation.']){
+  assert.equal(validateGrounding(reply,input,[{direction:'inbound',message}]),reply)
+ }
+ for(const message of ['How can CRM implementation help?','What would you recommend?']){
+  assert.equal(validateGrounding(reply,input,[{direction:'inbound',message}]),'A potential option discussed is CRM implementation.')
+ }
+ assert.equal(validateGrounding(reply,input,[{direction:'outbound',message:'I want CRM implementation.'}]),'A potential option discussed is CRM implementation.')
+})
