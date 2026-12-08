@@ -38,15 +38,21 @@ export function validateAssistantReply(reply, history, message) {
   return filtered || 'I’m happy to continue. What else would you like to know?'
 }
 // Conservative wording guard: customer constraints are not evidence of service feasibility.
-export function validateGrounding(reply,input) {
+export function validateGrounding(reply,input,history=[]) {
   let result=reply
   const fit=/\b(?:within|fits? (?:within )?|aligned with|compatible with|meets?)\s+(?:your|the|this)\s+(?:(?:PHP|USD|EUR|GBP)\s*[\d,.]+\s+)?(?:budget|timeline|timeframe|\d+[- ](?:day|week|month|year)\s+timeline)\b(?:\s+and\s+(?:your\s+)?(?:timeline|timeframe))?/gi
   let changed=false
   result=result.replace(fit,()=>{changed=true;return 'subject to confirmation of pricing and scheduling'})
   if(changed) result=result.replace(/\s+subject to confirmation of pricing and scheduling/g,', subject to confirmation of pricing and scheduling')
   if(/\b(?:summari[sz]e|summary|recap)\b/i.test(input)){
-    result=result.replace(/\bYou (?:are|have been) interested in\b/gi,'A potential option discussed is')
-      .replace(/\bYou (?:have chosen|have selected|have decided on|want to implement)\b/gi,'A potential option discussed is')
+    const inbound=history.filter(x=>x.direction==='inbound').map(x=>normalizeReply(x.message))
+    result=result.replace(/\bYou (?:are|have been) interested in\s+([^.!?]+)|\bYou (?:have chosen|have selected|have decided on|want to implement)\s+([^.!?]+)/gi,(whole,a,b)=>{
+      const subject=a??b
+      const normalized=normalizeReply(subject)
+      // Preserve an explicit customer selection when the exact subject is supported.
+      if(inbound.some(m=>/\b(?:i want|i choose|i selected|i prefer|i am interested in|i have decided on)\b/.test(m)&&m.includes(normalized))) return whole
+      return 'A potential option discussed is '+subject
+    })
   }
   return result
 }
@@ -80,7 +86,7 @@ export async function conversationAgent({message, history=[], state={}, knowledg
     if(!reply || typeof parsed.requiresHumanReview!=='boolean' || (assessQuality && typeof parsed.productive!=='boolean')) return {...fallback,usage:completion.usage??null}
     const obviousNoise=assessQuality && isClearlyUnproductive(input)
     const productive=assessQuality?parsed.productive && !obviousNoise:true
-    const groundedReply=validateGrounding(reply,input)
+    const groundedReply=validateGrounding(reply,input,history)
     const validatedReply=assessQuality&&!parsed.requiresHumanReview?validateAssistantReply(groundedReply,history,input):groundedReply
     const suppressed=validatedReply!==groundedReply
     const acceptExtraction=productive && (!suppressed || validatedReply!=='I’m happy to continue. What else would you like to know?') && (!assessQuality || !parsed.requiresHumanReview)
