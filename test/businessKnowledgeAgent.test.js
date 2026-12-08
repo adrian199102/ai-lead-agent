@@ -72,3 +72,13 @@ test('four ordinary knowledge inquiries fit conservative admission budget using 
  }
  assert.equal(calls,4)
 })
+
+test('suppressed repeated assistant question is unproductive and cannot extract qualification',async()=>{
+ const reply='Could you tell me more about your project requirements?'
+ const client={chat:{completions:{create:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply,intent:'services',budget:'5000',timeline:null,requiresHumanReview:false,productive:true})}}]})}}}
+ const result=await conversationAgent({message:'I am not sure yet',history:[{direction:'outbound',message:reply}]},{client,assessQuality:true,authorize:async()=>({allow:true})})
+ assert.notEqual(result.reply,reply)
+ assert.equal(result.productive,false)
+ assert.equal(result.budget,null)
+ assert.equal(result.requiresHumanReview,false)
+})
