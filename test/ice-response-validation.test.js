@@ -121,3 +121,12 @@ test('summary preserves exact explicit selections but not service inquiries',asy
  }
  assert.equal(validateGrounding(reply,input,[{direction:'outbound',message:'I want CRM implementation.'}]),'A potential option discussed is CRM implementation.')
 })
+
+test('summary does not confirm negated, exploratory or contradicted selections',async()=>{
+ const {validateGrounding}=await import('../src/agents/conversationAgent.js')
+ const reply='You are interested in CRM implementation.'
+ const input='Can you summarize my requirements?'
+ for(const messages of [["I don't want CRM implementation."],["I want to know more about CRM implementation."],["I want CRM implementation.","I no longer want CRM implementation."],["I want CRM implementation.","I changed my mind about CRM implementation."]]){
+  assert.equal(validateGrounding(reply,input,messages.map(message=>({direction:'inbound',message}))),'A potential option discussed is CRM implementation.')
+ }
+})
