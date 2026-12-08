@@ -52,7 +52,7 @@ begin
   r:=r||jsonb_build_object('requiresHumanReview',false);
  end if;
  -- Use the verified escalation reason, after persistence, and keep stored reply and replay identical.
- if reason is not null and reason <> 'human_review' then
+ if reason is not null and (reason <> 'human_review' or not escalate or s.ice_status='completed') then
   p_reply:=case
    when s.ice_status='completed' then 'AI assistance is paused. I cannot arrange a new follow-up through this conversation.'
    when r->>'nextAction' is distinct from 'human_follow_up' then 'AI assistance is paused. Your message has been recorded.'
