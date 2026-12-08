@@ -51,7 +51,7 @@ export function BusinessKnowledge({businessId,role}:{businessId:string;role:stri
  }
  return <section id="business-knowledge" className="mt-8 scroll-mt-6 rounded-2xl border bg-white p-6">
   <h2 className="text-lg font-bold">Business knowledge</h2>
-  <p className="mt-2 text-sm text-slate-600">Manage approved business facts your AI agent can use in customer conversations. Only active records are available to the agent. Include confirmed pricing, service exclusions, delivery constraints and policies where applicable. A customer’s budget or preferred start date does not establish service affordability or availability. Do not include passwords, personal information or unverified claims.</p>
+  <p className="mt-2 text-sm text-slate-600">Manage approved business facts your AI agent can use in customer conversations. Only active records are supplied as approved business knowledge. Include confirmed pricing, service exclusions, delivery constraints and policies where applicable. A customer’s budget or preferred start date does not establish service affordability or availability. Do not include passwords, personal information or unverified claims.</p>
   <p className="mt-3 text-sm font-semibold">{activeCount} / 10 active records</p>
   {loading?<p className="mt-4 text-sm">Loading business knowledge…</p>:<>
    {!rows.length&&!error&&<p className="mt-4 text-sm text-slate-500">No knowledge records yet.</p>}
