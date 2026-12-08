@@ -500,7 +500,7 @@ jobs:
            insert into auth.users(id,email,email_confirmed_at) values(u,'reason-aware@example.invalid',now());
            insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
            insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
-           foreach reason in array array['token_limit','human_review'] loop
+           foreach reason in array array['token_limit','human_review','no_progress','model_failure','usage_overrun','turn_limit'] loop
             msg:=case when reason='human_review' then 'Please connect me with a human.' else 'Please explain your services.' end;
             h:=encode(extensions.digest(convert_to(reason,'UTF8'),'sha256'),'hex');
             insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email',reason||'@example.invalid',true,now()) returning id into s;
@@ -509,16 +509,29 @@ jobs:
              update public.website_chat_sessions set ice_accounted_tokens=6900 where id=s;
              if public.reserve_ice_model_attempt(l,500)->>'reason' is distinct from reason then raise exception 'Expected token denial'; end if;
              expected:='AI assistance has reached its session limit.';
-            else
+            elsif reason='human_review' then
              if public.authorize_ice_handover(l)->>'reason' is distinct from reason then raise exception 'Expected explicit handover'; end if;
              expected:='I have recorded your request for human follow-up.';
+            elsif reason='turn_limit' then
+             update public.website_chat_sessions set ice_attempts=15 where id=s;
+             if public.reserve_ice_model_attempt(l,500)->>'reason' is distinct from reason then raise exception 'Expected turn denial'; end if;
+             expected:='AI assistance has reached its session limit.';
+            else
+             if public.reserve_ice_model_attempt(l,500)->>'allow' is distinct from 'true' then raise exception 'Expected model admission'; end if;
+             if reason='no_progress' then update public.website_chat_sessions set ice_unproductive=2 where id=s; end if;
+             if reason='model_failure' then update public.website_chat_sessions set ice_failures=1 where id=s; end if;
+             expected:='I am unable to continue assisting automatically.';
             end if;
-            r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,null,null,null,null,false,false,false,reason);
+            if reason in ('no_progress','model_failure','usage_overrun') then
+             r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,case when reason='usage_overrun' then 501 else 100 end,20,10,'qa',false,false,reason='model_failure',null);
+            else
+             r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,null,null,null,null,false,false,false,reason);
+            end if;
             if r->>'iceStatus' is distinct from 'human_follow_up' or r->>'iceReason' is distinct from reason or not coalesce((r->>'reply') like expected||'%',false) then raise exception 'Wrong handover result: %',r; end if;
             if (select m.message from public.messages m join public.conversation_turns t on t.outbound_message_id=m.id where t.lease_id=l) is distinct from r->>'reply' then raise exception 'Persisted reply mismatch'; end if;
             if (select count(*) from public.human_follow_ups where lead_id=(r->>'leadId')::uuid and assigned_to=u and status='open')<>1 then raise exception 'Owner assignment missing'; end if;
             if public.reserve_guarded_conversation_turn(w,h,'reason-test-001',msg)->'result' is distinct from r then raise exception 'Replay mismatch'; end if;
-            if reason in ('token_limit','human_review') then
+            if reason in ('token_limit','human_review','no_progress','model_failure','usage_overrun','turn_limit') then
              update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
              l:=(public.reserve_guarded_conversation_turn(w,h,'reason-test-002',msg)->>'id')::uuid;
              r:=public.reserve_ice_model_attempt(l,500);
