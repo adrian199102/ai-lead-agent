@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {estimateTokenReservation} from '../src/services/tokenReservation.js'
 import {conversationAgent} from '../src/agents/conversationAgent.js'
 import {orchestrateConversation} from '../src/services/conversationOrchestrator.js'
 const input={widgetId:'widget',tokenHash:'a'.repeat(64),eventKey:'event-123',message:'Hello'}
@@ -10,9 +11,11 @@ test('denied authorization never dispatches model',async()=>{
 })
 test('authorization precedes exact request dispatch',async()=>{
  const calls=[]
- let allowance
- const result=await conversationAgent({message:'Hello'},{authorize:async n=>{allowance=n;calls.push('authorize');return {allow:true}},client:{chat:{completions:{create:async request=>{calls.push('model');assert.equal(allowance,Buffer.byteLength(JSON.stringify(request),'utf8')+256+request.max_completion_tokens);return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply:'Hello',requiresHumanReview:false})}}],usage:{prompt_tokens:100,completion_tokens:10}}}}}}})
+ let allowance, captured
+ const result=await conversationAgent({message:'Hello'},{authorize:async n=>{allowance=n;calls.push('authorize');return {allow:true}},client:{chat:{completions:{create:async request=>{calls.push('model');captured=request;return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply:'Hello',requiresHumanReview:false})}}],usage:{prompt_tokens:100,completion_tokens:10}}}}}}})
  assert.deepEqual(calls,['authorize','model']);assert.equal(result.fallback,false)
+ assert.equal(allowance,await estimateTokenReservation(captured))
+ assert.ok(allowance<Buffer.byteLength(JSON.stringify(captured),'utf8')+256+captured.max_completion_tokens)
 })
 test('authorization error fails closed before dispatch',async()=>{
  let calls=0
