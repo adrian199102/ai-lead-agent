@@ -550,6 +550,7 @@ jobs:
         run: |
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -f supabase/drafts/sales_decision_persistence.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/sales_decision_monitoring.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
           -- Mirror hosted service_role table privileges only in the disposable CI transaction.
@@ -569,6 +570,9 @@ jobs:
            insert into public.businesses(name) values('Foreign sales QA') returning id into foreign_b;
            insert into public.website_chat_widgets(business_id,enabled) values(foreign_b,true) returning id into foreign_w;
            insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(foreign_w,foreign_b,repeat('f',64),now()+interval '10 minutes','email','foreign-sales@example.invalid',true,now()) returning id into foreign_s;
+           perform set_config('qa.sales.business',b::text,true);
+           perform set_config('qa.sales.foreign_business',foreign_b::text,true);
+           perform set_config('qa.sales.owner',u::text,true);
            perform set_config('qa.sales.foreign_w',foreign_w::text,true);
            perform set_config('qa.sales.foreign_s',foreign_s::text,true);
            perform set_config('qa.sales.w',w::text,true); perform set_config('qa.sales.s',s::text,true);
@@ -641,5 +645,39 @@ jobs:
             if sqlerrm is distinct from 'Conversation closed' then raise; end if;
            end;
           end $qa$;
+          reset role;
+          do $monitor$
+          declare b uuid:=current_setting('qa.sales.business')::uuid; u uuid; member_role text;
+          begin
+           if has_function_privilege('anon','public.list_sales_decision_monitoring(uuid)','execute') then raise exception 'Anonymous monitoring access'; end if;
+           foreach member_role in array array['admin','agent','viewer','outsider'] loop
+            u:=gen_random_uuid();
+            insert into auth.users(id,email,email_confirmed_at) values(u,member_role||'-sales-monitor@example.invalid',now());
+            if member_role<>'outsider' then insert into public.business_memberships(business_id,user_id,role) values(b,u,member_role); end if;
+            perform set_config('qa.sales.'||member_role,u::text,true);
+           end loop;
+          end $monitor$;
+          set local role authenticated;
+          do $monitor$
+          declare b uuid:=current_setting('qa.sales.business')::uuid; foreign_b uuid:=current_setting('qa.sales.foreign_business')::uuid; member_role text; rows_found integer;
+          begin
+           foreach member_role in array array['owner','admin','agent','viewer','outsider'] loop
+            perform set_config('request.jwt.claim.sub',current_setting('qa.sales.'||member_role),true);
+            if member_role in ('owner','admin') then
+             select count(*) into rows_found from public.list_sales_decision_monitoring(b);
+             if rows_found<>1 then raise exception 'Expected one monitored session for %: %',member_role,rows_found; end if;
+             if exists(select 1 from public.list_sales_decision_monitoring(b) where session_id<>current_setting('qa.sales.s')::uuid or sales_action is null or readiness is null) then raise exception 'Incorrect monitoring projection'; end if;
+            else
+             begin
+              perform public.list_sales_decision_monitoring(b);
+              raise exception 'Unauthorized monitoring accepted: %',member_role;
+             exception when insufficient_privilege then if sqlerrm<>'Access denied' then raise; end if; end;
+            end if;
+            begin
+             perform public.list_sales_decision_monitoring(foreign_b);
+             raise exception 'Foreign monitoring accepted: %',member_role;
+            exception when insufficient_privilege then if sqlerrm<>'Access denied' then raise; end if; end;
+           end loop;
+          end $monitor$;
           rollback;
           SQL
