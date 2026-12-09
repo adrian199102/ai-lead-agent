@@ -558,7 +558,7 @@ jobs:
           grant usage, select on all sequences in schema public to service_role;
           do $permissions$ begin if not has_table_privilege('service_role','public.website_chat_sessions','SELECT') or not has_table_privilege('service_role','public.website_chat_sessions','UPDATE') then raise exception 'CI service role grants missing'; end if; end $permissions$;
           do $qa$
-          declare b uuid; w uuid; s uuid; l uuid; u uuid:=gen_random_uuid(); h text:=repeat('e',64); r jsonb; replay jsonb; msg text:='Please explain your services.';
+          declare b uuid; w uuid; s uuid; foreign_b uuid; foreign_w uuid; foreign_s uuid; l uuid; u uuid:=gen_random_uuid(); h text:=repeat('e',64); r jsonb; replay jsonb; msg text:='Please explain your services.';
           begin
            if has_function_privilege('anon','public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text)','execute') or has_function_privilege('authenticated','public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text)','execute') then raise exception 'Client access'; end if;
            insert into public.businesses(name) values('Sales decision QA') returning id into b;
@@ -566,11 +566,16 @@ jobs:
            insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
            insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
            insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','sales-decision@example.invalid',true,now()) returning id into s;
+           insert into public.businesses(name) values('Foreign sales QA') returning id into foreign_b;
+           insert into public.website_chat_widgets(business_id,enabled) values(foreign_b,true) returning id into foreign_w;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(foreign_w,foreign_b,repeat('f',64),now()+interval '10 minutes','email','foreign-sales@example.invalid',true,now()) returning id into foreign_s;
+           perform set_config('qa.sales.foreign_w',foreign_w::text,true);
+           perform set_config('qa.sales.foreign_s',foreign_s::text,true);
            perform set_config('qa.sales.w',w::text,true); perform set_config('qa.sales.s',s::text,true);
           end $qa$;
           set local role service_role;
           do $qa$
-          declare w uuid:=current_setting('qa.sales.w')::uuid; s uuid:=current_setting('qa.sales.s')::uuid; l uuid; h text:=repeat('e',64); r jsonb; replay jsonb; msg text:='Please explain your services.';
+          declare w uuid:=current_setting('qa.sales.w')::uuid; s uuid:=current_setting('qa.sales.s')::uuid; l uuid; h text:=repeat('e',64); r jsonb; replay jsonb; foreign_w uuid:=current_setting('qa.sales.foreign_w')::uuid; foreign_s uuid:=current_setting('qa.sales.foreign_s')::uuid; before_local jsonb; before_foreign jsonb; before_turns bigint; msg text:='Please explain your services.';
           begin
            l:=(public.reserve_guarded_conversation_turn(w,h,'sales-test-001',msg)->>'id')::uuid;
            if public.reserve_ice_model_attempt(l,500)->>'allow' is distinct from 'true' then raise exception 'Admission failed'; end if;
@@ -591,6 +596,23 @@ jobs:
             perform public.reserve_guarded_conversation_turn(gen_random_uuid(),h,'sales-test-003',msg);
             raise exception 'Foreign widget accepted';
            exception when insufficient_privilege then null; end;
+           -- Valid widgets and tokens from different tenants must not be interchangeable.
+           select to_jsonb(x) into before_local from public.website_chat_sessions x where id=s;
+           select to_jsonb(x) into before_foreign from public.website_chat_sessions x where id=foreign_s;
+           select count(*) into before_turns from public.conversation_turns where session_id in (s,foreign_s);
+           begin
+            perform public.reserve_guarded_conversation_turn(foreign_w,h,'sales-test-001',msg);
+            raise exception 'Valid foreign widget accepted local token';
+           exception when insufficient_privilege then null; end;
+           begin
+            perform public.reserve_guarded_conversation_turn(w,repeat('f',64),'sales-test-006',msg);
+            raise exception 'Local widget accepted foreign token';
+           exception when insufficient_privilege then null; end;
+           if (select to_jsonb(x) from public.website_chat_sessions x where id=s) is distinct from before_local or
+              (select to_jsonb(x) from public.website_chat_sessions x where id=foreign_s) is distinct from before_foreign or
+              (select count(*) from public.conversation_turns where session_id in (s,foreign_s))<>before_turns then
+            raise exception 'Cross-tenant reservation mutated state';
+           end if;
            -- Reserve while pending, then close before model admission.
            update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
            l:=(public.reserve_guarded_conversation_turn(w,h,'sales-test-004',msg)->>'id')::uuid;
