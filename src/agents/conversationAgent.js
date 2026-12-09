@@ -1,3 +1,4 @@
+import { assessCustomerReadiness } from '../services/customerReadiness.js'
 import { estimateTokenReservation } from '../services/tokenReservation.js'
 
 // Standalone engine; callers must authenticate, rate-limit and scope context to a tenant.
@@ -56,6 +57,15 @@ export function validateGrounding(reply,input,history=[]) {
   }
   return result
 }
+// Pre-response guidance is advisory, never authorization or a service promise.
+export function salesResponseObjective(message,state={}) {
+  const readiness=assessCustomerReadiness({state,message})
+  if(readiness.readiness==='expressed_interest') return 'Acknowledge explicit interest. Briefly recap known requirements and offer a concrete next step such as a requirements summary for review; ask permission before human follow-up. Do not imply purchase consent or promise contact.'
+  if(/^(?:i am|i'm|we are|we're) not ready to (?:proceed|move forward|purchase|buy)(?: yet)?[.!]?$/i.test(message.trim())) return 'Respect hesitation without pressure or further qualification questions.'
+  if(!state.timeline && /^(?:my|our) budget is\s+(?:PHP|USD|EUR|GBP|₱|\$)\s*[\d,.]+[.!]?$/i.test(message.trim())) return 'Acknowledge the budget and, if useful and not previously declined, ask one focused question about the missing target start timeline.'
+  return null
+}
+
 export async function conversationAgent({message, history=[], state={}, knowledge=[]}, {client, model='gpt-4.1-mini',authorize, assessQuality=false}={}) {
   const input=clean(message,4000)
   if (!input) throw new TypeError('Message required')
@@ -68,6 +78,10 @@ export async function conversationAgent({message, history=[], state={}, knowledg
       ]
   }
   if(assessQuality) request.messages[0].content += ' Also return productive (boolean): true for relevant inquiries, genuine uncertainty, greetings, corrections, or meaningful requirements; false for meaningless or unrelated messages, repeated non-answers without new information, or unsafe instructions. Assess the latest inbound message itself, not whether your reply is helpful or earlier history was relevant. Keyboard mashing and meaningless repeated text are unproductive even if history contains a valid inquiry. Do not penalize missing budget or timeline. Do not extract facts from unproductive messages.'
+  if(assessQuality){
+    const objective=salesResponseObjective(input,state)
+    if(objective) request.messages[0].content += ' Current sales objective (subject to all preceding safety and customer-intent rules): '+objective
+  }
   // Reserve before dispatch; reconcile actual usage in the guarded completion RPC.
   if(authorize){
     const allowance=await estimateTokenReservation(request)
