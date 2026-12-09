@@ -5,7 +5,7 @@ create or replace function public.complete_guarded_ice_turn_with_sales_decision(
  p_input_tokens integer,p_output_tokens integer,p_processing_time_ms integer,p_model text,
  p_requires_human_review boolean,p_productive boolean,p_fallback boolean,p_denial_reason text,
  p_sales_action text,p_sales_reason text
-) returns jsonb language plpgsql security invoker set search_path='' as $$
+) returns jsonb language plpgsql security invoker set search_path='' as $function$
 declare t public.conversation_turns%rowtype; r jsonb; was_completed boolean; a text; reason text; qualification text; readiness text; readiness_reason text; budget_known boolean; timeline_known boolean;
 begin
  -- Match existing session-before-turn lock ordering.
@@ -41,24 +41,13 @@ begin
  readiness_reason:='no_explicit_readiness_signal';
  if r->>'iceStatus' is distinct from 'active' or p_productive is distinct from true or p_fallback is distinct from false or p_requires_human_review is true or p_denial_reason is not null then
   readiness_reason:='turn_not_eligible';
- elsif trim(p_message) ~* '^(i am|i''m|we are|we''re) ready to (proceed|move forward|purchase|buy)[.!]?
- update public.conversation_turns set result=r where id=t.id and business_id=t.business_id and status='completed';
- return r;
-end $$;
-revoke all on function public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text) from public,anon,authenticated;
-grant execute on function public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text) to service_role;
- or trim(p_message) ~* '^(i|we) (want|would like) to (proceed|move forward)[.!]?
- update public.conversation_turns set result=r where id=t.id and business_id=t.business_id and status='completed';
- return r;
-end $$;
-revoke all on function public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text) from public,anon,authenticated;
-grant execute on function public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text) to service_role;
- then
+ elsif trim(p_message) ~* $interest$^(i am|i'm|we are|we're) ready to (proceed|move forward|purchase|buy)[.!]?$interest$ || '$'
+    or trim(p_message) ~* $interest$^(i|we) (want|would like) to (proceed|move forward)[.!]?$interest$ || '$' then
   readiness:='expressed_interest'; readiness_reason:='explicit_proceed_interest';
  end if;
  r:=r||jsonb_build_object('salesDecision',jsonb_build_object('action',a,'reason',reason),'customerReadiness',jsonb_build_object('qualification',qualification,'readiness',readiness,'reason',readiness_reason));
  update public.conversation_turns set result=r where id=t.id and business_id=t.business_id and status='completed';
  return r;
-end $$;
+end $function$;
 revoke all on function public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text) from public,anon,authenticated;
 grant execute on function public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text) to service_role;
