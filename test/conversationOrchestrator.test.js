@@ -27,15 +27,24 @@ test('advisory decision preserves authorized reply and uses tenant context',asyn
  let calls=0
  const store={reserve:async()=>({status:'reserved',id:'r'}),context:async()=>({state:{timeline:'three months'}}),authorizeModel:async()=>({allow:true}),commit:async(id,result)=>result}
  const result=await orchestrateConversation({...input,message:'PHP 50000'},{store,guardrailsEnabled:true,agent:async(ctx,{authorize})=>{calls++;await authorize(500);return {reply:'Thanks for sharing.',intent:'budget_update',budget:'PHP 50000',productive:true}}})
- assert.equal(calls,1);assert.equal(result.reply,'Thanks for sharing.');assert.deepEqual(result.salesDecision,{action:'review_requirements',reason:'constraints_recorded'})
+ assert.deepEqual(result.customerReadiness,{qualification:'constraints_recorded',readiness:'undetermined',reason:'no_explicit_readiness_signal'});assert.equal(calls,1);assert.equal(result.reply,'Thanks for sharing.');assert.deepEqual(result.salesDecision,{action:'review_requirements',reason:'constraints_recorded'})
 })
 test('denied model admission attaches defer without changing denial',async()=>{
  const store={reserve:async()=>({status:'reserved',id:'r'}),context:async()=>({}),authorizeModel:async()=>({allow:false,reason:'token_limit'}),commit:async(id,result)=>result}
  const result=await orchestrateConversation(input,{store,guardrailsEnabled:true,agent:async(ctx,{authorize})=>{await authorize(500);return {denied:true,guardrailReason:'token_limit'}}})
- assert.equal(result.denialReason,'token_limit');assert.deepEqual(result.salesDecision,{action:'defer',reason:'guardrail_denial'})
+ assert.deepEqual(result.customerReadiness,{qualification:'unknown',readiness:'undetermined',reason:'turn_not_eligible'});assert.equal(result.denialReason,'token_limit');assert.deepEqual(result.salesDecision,{action:'defer',reason:'guardrail_denial'})
 })
 test('explicit handover attaches review decision without model or context',async()=>{
  const store={reserve:async()=>({status:'reserved',id:'r'}),authorizeHandover:async()=>({allow:false,reason:'human_review'}),commit:async(id,result)=>result}
  const result=await orchestrateConversation({...input,message:'Please connect me with a human.'},{store,guardrailsEnabled:true,agent:async()=>assert.fail('unexpected model')})
- assert.equal(result.denialReason,'human_review');assert.deepEqual(result.salesDecision,{action:'human_review',reason:'review_requested'})
+ assert.deepEqual(result.customerReadiness,{qualification:'unknown',readiness:'undetermined',reason:'turn_not_eligible'});assert.equal(result.denialReason,'human_review');assert.deepEqual(result.salesDecision,{action:'human_review',reason:'review_requested'})
+})
+
+test('explicit proceed interest is advisory and preserves reply with one model call',async()=>{
+ let calls=0
+ const store={reserve:async()=>({status:'reserved',id:'r'}),context:async()=>({state:{budget:'PHP 50000',timeline:'three months'}}),authorizeModel:async()=>({allow:true}),commit:async(id,result)=>result}
+ const result=await orchestrateConversation({...input,message:"I'm ready to proceed."},{store,guardrailsEnabled:true,agent:async(ctx,{authorize})=>{calls++;await authorize(500);return {reply:'What would you like to discuss next?',productive:true}}})
+ assert.equal(calls,1)
+ assert.equal(result.reply,'What would you like to discuss next?')
+ assert.deepEqual(result.customerReadiness,{qualification:'constraints_recorded',readiness:'expressed_interest',reason:'explicit_proceed_interest'})
 })
