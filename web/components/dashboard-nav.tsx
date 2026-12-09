@@ -8,8 +8,8 @@ const items = [
  {id:'business-knowledge',label:'Business knowledge',Icon:Settings},
  {id:'conversations',label:'Conversations',Icon:MessagesSquare},
  {id:'ice-monitoring',label:'Intelligent Conversation Engine',Icon:MessagesSquare},
- {id:'human-follow-ups',label:'Follow-ups',Icon:Settings},
- {id:'human-reviews',label:'Human reviews',Icon:Settings},
+ {id:'human-follow-ups',label:'Follow-up management',Icon:Settings},
+ {id:'human-reviews',label:'Qualification review',Icon:Settings},
 ]
 export function DashboardNav({hasWorkspace,showIce=false}:{hasWorkspace:boolean;showIce?:boolean}) {
  const [active,setActive]=useState('overview')
