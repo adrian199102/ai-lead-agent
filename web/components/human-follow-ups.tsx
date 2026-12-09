@@ -13,6 +13,7 @@ export function HumanFollowUps({businessId,role,leads,assessments,initialFollowU
  const [response,setResponse]=useState('')
  const [assignee,setAssignee]=useState('')
  const [due,setDue]=useState('')
+ const [expanded,setExpanded]=useState<string[]>([])
  const [editing,setEditing]=useState<string|null>(null)
  const [qaSimulation,setQaSimulation]=useState(false)
  const [qaTime,setQaTime]=useState('')
@@ -20,7 +21,7 @@ export function HumanFollowUps({businessId,role,leads,assessments,initialFollowU
  const [message,setMessage]=useState('')
  const [error,setError]=useState('')
  const canManage=['owner','admin'].includes(role)
- useEffect(()=>{setItems(initialFollowUps);setLeadId('');setQuestion('');setResponse('');setAssignee('');setDue('')},[businessId,initialFollowUps])
+ useEffect(()=>{setItems(initialFollowUps);setExpanded([]);setEditing(null);setLeadId('');setQuestion('');setResponse('');setAssignee('');setDue('')},[businessId,initialFollowUps])
  const memberLabel=(id:string|null)=>id?(members.find(m=>m.user_id===id)?.email||'Workspace member ('+id.slice(0,8)+'…)'):'Unassigned'
  // QA clock only affects client-side overdue presentation. It is never submitted or persisted.
  const effectiveNow=qaSimulation&&qaTime?new Date(qaTime).getTime():Date.now()
@@ -76,7 +77,8 @@ export function HumanFollowUps({businessId,role,leads,assessments,initialFollowU
   <h3 className="mt-6 font-semibold">Follow-up tracker</h3>
   {items.length===0?<p className="mt-3 text-sm text-slate-500">No follow-ups created yet. Use Request More Information in Human Qualification Review to start one.</p>:
   <div className="mt-3 space-y-4">{items.map(f=><div key={f.id} className="rounded-xl border p-4 text-sm">
-   <div className="flex flex-wrap items-center justify-between gap-2"><strong>{leads.find(l=>l.id===f.lead_id)?.name||f.lead_id}</strong><span className="rounded bg-slate-100 px-2 py-1">{f.status}</span></div>
+   <div className="flex flex-wrap items-center justify-between gap-2"><strong>{leads.find(l=>l.id===f.lead_id)?.name||f.lead_id}</strong><button type="button" aria-expanded={expanded.includes(f.id)} aria-controls={'follow-details-'+f.id} className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 font-medium text-indigo-700 hover:bg-indigo-100" onClick={()=>setExpanded(old=>old.includes(f.id)?old.filter(id=>id!==f.id):[...old,f.id])}>{f.status==='open'?'Open':f.status==='resolved'?'Resolved':f.status} · {expanded.includes(f.id)?'Hide details':'View details'}</button></div>
+   <div id={'follow-details-'+f.id} hidden={!expanded.includes(f.id)}>
    <p className="mt-2"><strong>Needed:</strong> {f.question}</p>
    <p className="mt-1 text-slate-600">Assigned: {memberLabel(f.assigned_to)} · Due: {f.due_at?new Date(f.due_at).toLocaleString():'Not set'}</p>
    {isOverdue(f)&&<p className="mt-1 font-semibold text-red-700">Overdue</p>}
@@ -87,6 +89,7 @@ export function HumanFollowUps({businessId,role,leads,assessments,initialFollowU
     <button type="button" disabled={busy||!(leadId===f.lead_id&&response.trim())} onClick={()=>void act('resolve',f.lead_id)} className="mt-2 rounded-lg bg-indigo-600 px-3 py-2 text-white disabled:opacity-40">Resolve and return to review</button></>:
     <button type="button" disabled={busy} onClick={()=>void act('reopen',f.lead_id)} className="rounded-lg border px-3 py-2">Reopen</button>}
    </div>}
+   </div>
   </div>)}</div>}
   {message&&<p role="status" className="mt-4 text-sm text-green-700">{message}</p>}
   {error&&<p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
