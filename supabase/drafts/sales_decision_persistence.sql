@@ -41,8 +41,8 @@ begin
  readiness_reason:='no_explicit_readiness_signal';
  if r->>'iceStatus' is distinct from 'active' or p_productive is distinct from true or p_fallback is distinct from false or p_requires_human_review is true or p_denial_reason is not null then
   readiness_reason:='turn_not_eligible';
- elsif trim(p_message) ~* $interest$^(i am|i'm|we are|we're) ready to (proceed|move forward|purchase|buy)[.!]?$interest$ || '$'
-    or trim(p_message) ~* $interest$^(i|we) (want|would like) to (proceed|move forward)[.!]?$interest$ || '$' then
+ elsif (trim(p_message) ~* $interest$^(i am|i'm|we are|we're) ready to (proceed|move forward|purchase|buy)[.!]?$$interest$)
+    or (trim(p_message) ~* $interest$^(i|we) (want|would like) to (proceed|move forward)[.!]?$$interest$) then
   readiness:='expressed_interest'; readiness_reason:='explicit_proceed_interest';
  end if;
  r:=r||jsonb_build_object('salesDecision',jsonb_build_object('action',a,'reason',reason),'customerReadiness',jsonb_build_object('qualification',qualification,'readiness',readiness,'reason',readiness_reason));
