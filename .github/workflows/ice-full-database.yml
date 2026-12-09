@@ -549,8 +549,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          psql -v ON_ERROR_STOP=1 -f supabase/drafts/sales_decision_persistence.sql
-          psql -v ON_ERROR_STOP=1 -f supabase/drafts/sales_decision_monitoring.sql
+          psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/drafts/part9_release_candidate.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
           -- Mirror hosted service_role table privileges only in the disposable CI transaction.
