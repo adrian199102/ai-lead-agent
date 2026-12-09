@@ -46,7 +46,7 @@ export function HumanFollowUps({businessId,role,leads,assessments,initialFollowU
   finally{setBusy(false)}
  }
  return <section id="human-follow-ups" className="mt-8 rounded-2xl border bg-white p-6">
-  <h2 className="text-lg font-bold">Human follow-up management</h2>
+  <h2 className="text-lg font-bold">Follow-up management</h2>
   <p className="mt-1 text-sm text-slate-600">Internal assignment, due dates, response tracking and review handback · no external messages</p>
   {canManage&&<div className="mt-4 rounded-xl border border-dashed p-3 text-sm">
    <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={qaSimulation} onChange={e=>{setQaSimulation(e.target.checked);if(e.target.checked&&!qaTime){const future=new Date(Math.max(Date.now(),...items.filter(f=>f.status==='open'&&f.due_at).map(f=>new Date(f.due_at!).getTime()))+60000);setQaTime(new Date(future.getTime()-future.getTimezoneOffset()*60000).toISOString().slice(0,16))}}}/> QA-only: simulate overdue clock (display only)</label>
@@ -75,7 +75,7 @@ export function HumanFollowUps({businessId,role,leads,assessments,initialFollowU
    <button type="button" disabled={!leadId||busy} onClick={()=>void act('assign',leadId)} className="mt-3 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">Assign follow-up</button>
   </div>}
   <h3 className="mt-6 font-semibold">Follow-up tracker</h3>
-  {items.length===0?<p className="mt-3 text-sm text-slate-500">No follow-ups created yet. Use Request More Information in Human Qualification Review to start one.</p>:
+  {items.length===0?<p className="mt-3 text-sm text-slate-500">No follow-ups created yet. Use Request More Information in Qualification Review to start one.</p>:
   <div className="mt-3 space-y-4">{items.map(f=><div key={f.id} className="rounded-xl border p-4 text-sm">
    <div className="flex flex-wrap items-center justify-between gap-2"><strong>{leads.find(l=>l.id===f.lead_id)?.name||f.lead_id}</strong><button type="button" aria-expanded={expanded.includes(f.id)} aria-controls={'follow-details-'+f.id} className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 font-medium text-indigo-700 hover:bg-indigo-100" onClick={()=>setExpanded(old=>old.includes(f.id)?old.filter(id=>id!==f.id):[...old,f.id])}>{f.status==='open'?'Open':f.status==='resolved'?'Resolved':f.status} · {expanded.includes(f.id)?'Hide details':'View details'}</button></div>
    <div id={'follow-details-'+f.id} hidden={!expanded.includes(f.id)}>
