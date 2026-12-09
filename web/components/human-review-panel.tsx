@@ -1,5 +1,5 @@
 'use client'
-import { useEffect,useState } from 'react'
+import { useEffect,useState,useRef } from 'react'
 import { useRouter } from 'next/navigation'
 type Lead={id:string;name:string|null;source_channel?:string|null;preferred_contact_method?:string|null;contact_email?:string|null;phone?:string|null;contact_consent?:boolean|null}
 type Review={id:string;lead_id:string;action:string;note:string|null;reviewer_id:string;created_at:string}
@@ -7,6 +7,8 @@ type ReviewerMember={user_id:string;email?:string|null}
 type Assessment={lead_id:string;completeness_score:number;missing_fields:string[];qualification_decision:string;next_action:string}
 export function HumanReviewPanel({businessId,role,leads,assessments,initialReviews,reviewerMembers,currentUserId}:{businessId:string;role:string;leads:Lead[];assessments:Assessment[];initialReviews:Review[];reviewerMembers:ReviewerMember[];currentUserId:string}) {
  const router=useRouter()
+ const dialogRef=useRef<HTMLDialogElement>(null)
+ const triggerRef=useRef<HTMLButtonElement|null>(null)
  const [items,setItems]=useState(assessments)
  const [reviews,setReviews]=useState(initialReviews)
  const [leadId,setLeadId]=useState('')
@@ -21,7 +23,9 @@ export function HumanReviewPanel({businessId,role,leads,assessments,initialRevie
  const reviewerEmail=(id:string)=>reviewerMembers.find(m=>m.user_id===id)?.email||'Unknown reviewer'
  useEffect(()=>{setItems(assessments);setReviews(initialReviews);setLeadId('');setAction('approve');setNote('');setApproved(false)},[businessId,assessments,initialReviews])
  const queue=items.filter(a=>a.qualification_decision==='pending'&&a.completeness_score===100&&a.next_action==='review_qualification')
- const selected=items.find(a=>a.lead_id===leadId)
+ const selected=queue.find(a=>a.lead_id===leadId)
+ useEffect(()=>{const d=dialogRef.current;if(!d)return;if(canReview&&selected){if(!d.open)d.showModal()}else if(d.open)d.close()},[canReview,selected])
+ function closeReview(){if(busy)return;setLeadId('');setApproved(false);setNote('');setError('');triggerRef.current?.focus()}
  async function submit(){
   if(!canReview||!selected||!approved||busy)return
   setBusy(true);setError('');setSuccess('')
@@ -44,8 +48,8 @@ export function HumanReviewPanel({businessId,role,leads,assessments,initialRevie
   <h2 className="text-lg font-bold">Human qualification review</h2>
   <p className="mt-1 text-sm text-slate-600">Review queue · owner/admin decisions · auditable actions</p>
   <div className="mt-5 rounded-xl bg-slate-50 p-4 text-sm"><strong>Ready for review: {queue.length}</strong><p className="mt-1 text-slate-500">Only complete, pending assessments are shown here. The queue updates automatically after review and follow-up actions.</p></div>
-  <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-3">Lead</th><th className="p-3">Source</th><th className="p-3">Preferred contact</th><th className="p-3">Completeness</th><th className="p-3">Decision</th><th className="p-3">Action</th></tr></thead><tbody>{queue.map(a=><tr key={a.lead_id} className="border-b"><td className="p-3">{leads.find(l=>l.id===a.lead_id)?.name||'Lead'} <span className="block text-xs text-slate-500">{a.lead_id}</span></td><td className="p-3">{sourceLabel(leads.find(l=>l.id===a.lead_id)?.source_channel)}</td><td className="p-3">{(()=>{const l=leads.find(l=>l.id===a.lead_id);return l?.contact_consent?(l.preferred_contact_method==='email'?l.contact_email:l?.phone)||'—':'Not provided'})()}</td><td className="p-3">{a.completeness_score}%</td><td className="p-3">{a.qualification_decision}</td><td className="p-3">{canReview?<button type="button" className="rounded-lg border px-3 py-1 text-indigo-700" onClick={()=>{setLeadId(a.lead_id);setError('');setSuccess('')}}>Review</button>:'Read only'}</td></tr>)}</tbody></table>{queue.length===0&&<p className="p-4 text-sm text-slate-500">No leads currently awaiting review.</p>}</div>
-  {canReview&&selected&&<div className="mt-5 rounded-xl border p-4"><h3 className="font-semibold">Review selected lead</h3><p className="mt-1 text-xs text-slate-500">{leadId}</p>
+  <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b text-slate-500"><th className="p-3">Lead</th><th className="p-3">Source</th><th className="p-3">Preferred contact</th><th className="p-3">Completeness</th><th className="p-3">Decision</th><th className="p-3">Action</th></tr></thead><tbody>{queue.map(a=><tr key={a.lead_id} className="border-b"><td className="p-3">{leads.find(l=>l.id===a.lead_id)?.name||'Lead'} <span className="block text-xs text-slate-500">{a.lead_id}</span></td><td className="p-3">{sourceLabel(leads.find(l=>l.id===a.lead_id)?.source_channel)}</td><td className="p-3">{(()=>{const l=leads.find(l=>l.id===a.lead_id);return l?.contact_consent?(l.preferred_contact_method==='email'?l.contact_email:l?.phone)||'—':'Not provided'})()}</td><td className="p-3">{a.completeness_score}%</td><td className="p-3">{a.qualification_decision}</td><td className="p-3">{canReview?<button type="button" className="rounded-lg border px-3 py-1 text-indigo-700" disabled={busy} onClick={e=>{triggerRef.current=e.currentTarget;setLeadId(a.lead_id);setAction('approve');setNote('');setApproved(false);setError('');setSuccess('')}}>Review</button>:'Read only'}</td></tr>)}</tbody></table>{queue.length===0&&<p className="p-4 text-sm text-slate-500">No leads currently awaiting review.</p>}</div>
+  <dialog ref={dialogRef} aria-labelledby="review-title" onCancel={e=>{e.preventDefault();closeReview()}} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border bg-white p-6 shadow-xl backdrop:bg-slate-900/50">{canReview&&selected&&<div><div className="flex items-center justify-between gap-3"><h3 id="review-title" className="text-lg font-semibold">Review selected lead</h3><button type="button" disabled={busy} onClick={closeReview} className="rounded-lg border px-3 py-1 text-sm">Close</button></div><p className="mt-2 font-medium">{leads.find(l=>l.id===leadId)?.name||'Lead'}</p><p className="mt-1 text-xs text-slate-500">{leadId}</p><p className="mt-2 text-sm">Completeness: {selected.completeness_score}%</p>
    <label className="mt-4 block text-sm font-semibold" htmlFor="review-action">Decision</label>
    <select id="review-action" className="mt-2 w-full rounded-lg border p-2 text-sm" value={action} onChange={e=>{setAction(e.target.value as typeof action);setApproved(false)}}>
     <option value="approve">Approve — qualified</option><option value="reject">Reject — disqualified</option><option value="request_info">Request more information — manual follow-up</option>
@@ -54,8 +58,9 @@ export function HumanReviewPanel({businessId,role,leads,assessments,initialRevie
    <textarea id="review-note" rows={3} maxLength={2000} className="mt-2 w-full rounded-lg border p-3 text-sm" value={note} onChange={e=>setNote(e.target.value)} placeholder="Reason or additional information needed"/>
    <label className="mt-3 flex gap-2 text-sm"><input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/> I confirm this human review decision.</label>
    <button type="button" disabled={!approved||busy||(action!=='approve'&&!note.trim())} className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" onClick={()=>void submit()}>{busy?'Saving…':'Submit review'}</button>
-  </div>}
   {error&&<p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+  </div>}</dialog>
+  {!selected&&error&&<p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
   {success&&<p role="status" className="mt-3 text-sm text-green-700">{success}</p>}
   <h3 className="mt-7 font-semibold">Review audit history</h3>
   <div className="mt-3 max-h-72 overflow-y-auto">{reviews.length===0?<p className="text-sm text-slate-500">No review actions recorded.</p>:reviews.map(r=><div key={r.id} className="border-b py-3 text-sm"><strong>{r.action.replace('_',' ')}</strong> · {leads.find(l=>l.id===r.lead_id)?.name||r.lead_id}<p className="text-xs text-slate-500">{r.created_at} · Reviewer: {reviewerEmail(r.reviewer_id)}</p>{r.note&&<p className="mt-1 whitespace-pre-wrap">{r.note}</p>}</div>)}</div>
