@@ -585,11 +585,24 @@ jobs:
            replay:=public.complete_guarded_ice_turn_with_sales_decision(l,msg,'QA',null,null,100,20,10,'qa',false,true,false,null,'recommend_solution','recommendation_requested');
            if replay is distinct from r then raise exception 'Replay changed'; end if;
            if public.reserve_guarded_conversation_turn(w,h,'sales-test-001',msg)->'result' is distinct from r then raise exception 'Reservation replay mismatch'; end if;
+           if r#>>'{customerReadiness,readiness}' is distinct from 'undetermined' then raise exception 'Inquiry incorrectly marked ready'; end if;
+           update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'sales-ready-001','My budget is PHP 50000 and timeline is three months.')->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,500)->>'allow' is distinct from 'true' then raise exception 'Constraint admission failed'; end if;
+           r:=public.complete_guarded_ice_turn_with_sales_decision(l,'My budget is PHP 50000 and timeline is three months.','QA','PHP 50000','three months',100,20,10,'qa',false,true,false,null,'review_requirements','constraints_recorded');
+           if r#>>'{customerReadiness,qualification}' is distinct from 'constraints_recorded' or r#>>'{customerReadiness,readiness}' is distinct from 'undetermined' then raise exception 'Constraint classification mismatch: %',r; end if;
+           update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'sales-ready-002','I am ready to proceed.')->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,500)->>'allow' is distinct from 'true' then raise exception 'Interest admission failed'; end if;
+           r:=public.complete_guarded_ice_turn_with_sales_decision(l,'I am ready to proceed.','QA',null,null,100,20,10,'qa',false,true,false,null,'discover_requirements','intent_unmapped');
+           if r#>>'{customerReadiness,readiness}' is distinct from 'expressed_interest' then raise exception 'Interest missing: %',r; end if;
+           if public.reserve_guarded_conversation_turn(w,h,'sales-ready-002','I am ready to proceed.')->'result' is distinct from r then raise exception 'Readiness replay mismatch'; end if;
            update public.website_chat_sessions set last_message_at=now()-interval '2 seconds',ice_accounted_tokens=6900 where id=s;
            l:=(public.reserve_guarded_conversation_turn(w,h,'sales-test-002',msg)->>'id')::uuid;
            if public.reserve_ice_model_attempt(l,500)->>'reason' is distinct from 'token_limit' then raise exception 'Expected denial'; end if;
            r:=public.complete_guarded_ice_turn_with_sales_decision(l,msg,'QA',null,null,null,null,null,null,false,false,false,'token_limit','recommend_solution','recommendation_requested');
            if r#>>'{salesDecision,action}' is distinct from 'human_review' or r#>>'{salesDecision,reason}' is distinct from 'persisted_handover' then raise exception 'Database override missing: %',r; end if;
+           if r#>>'{customerReadiness,readiness}' is distinct from 'undetermined' or r#>>'{customerReadiness,reason}' is distinct from 'turn_not_eligible' then raise exception 'Escalation readiness mismatch'; end if;
            if (select result from public.conversation_turns where lease_id=l) is distinct from r then raise exception 'Escalation persistence mismatch'; end if;
            -- A different widget cannot reserve this tenant's session token.
            begin
