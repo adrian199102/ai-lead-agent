@@ -7,10 +7,11 @@ const items = [
  {id:'leads',label:'Leads',Icon:Users},
  {id:'business-knowledge',label:'Business knowledge',Icon:Settings},
  {id:'conversations',label:'Conversations',Icon:MessagesSquare},
+ {id:'ice-monitoring',label:'Intelligent Conversation Engine',Icon:MessagesSquare},
  {id:'human-follow-ups',label:'Follow-ups',Icon:Settings},
  {id:'human-reviews',label:'Human reviews',Icon:Settings},
 ]
-export function DashboardNav({hasWorkspace}:{hasWorkspace:boolean}) {
+export function DashboardNav({hasWorkspace,showIce=false}:{hasWorkspace:boolean;showIce?:boolean}) {
  const [active,setActive]=useState('overview')
  useEffect(()=>{
   let frame=0
@@ -29,6 +30,6 @@ export function DashboardNav({hasWorkspace}:{hasWorkspace:boolean}) {
   const observer=new ResizeObserver(schedule)
   observer.observe(document.documentElement)
   return()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule);window.removeEventListener('hashchange',hash)}
- },[hasWorkspace])
- return <nav aria-label="Dashboard sections" className="mt-12 space-y-3 text-sm">{items.filter(i=>hasWorkspace||i.id==='overview').map(({id,label,Icon})=><a key={id} href={'#'+id} onClick={()=>setActive(id)} aria-current={active===id?'location':undefined} className={'flex items-center gap-3 rounded-xl p-3 '+(active===id?'bg-indigo-50 font-semibold text-indigo-700 hover:bg-indigo-100':'text-slate-500 hover:bg-slate-50 hover:text-indigo-700')}><Icon size={18}/>{label}</a>)}</nav>
+ },[hasWorkspace,showIce])
+ return <nav aria-label="Dashboard sections" className="mt-12 space-y-3 text-sm">{items.filter(i=>(hasWorkspace||i.id==='overview')&&(i.id!=='ice-monitoring'||showIce)).map(({id,label,Icon})=><a key={id} href={'#'+id} onClick={()=>setActive(id)} aria-current={active===id?'location':undefined} className={'flex items-center gap-3 rounded-xl p-3 '+(active===id?'bg-indigo-50 font-semibold text-indigo-700 hover:bg-indigo-100':'text-slate-500 hover:bg-slate-50 hover:text-indigo-700')}><Icon size={18}/>{label}</a>)}</nav>
 }
