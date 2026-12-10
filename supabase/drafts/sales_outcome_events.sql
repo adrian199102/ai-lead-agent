@@ -8,8 +8,8 @@ create table public.sales_outcome_events (
  foreign key (business_id,lead_id) references public.leads(business_id,id),
  recorded_by uuid not null default auth.uid() references auth.users(id),
  outcome text not null check (outcome in ('won','lost','pending')),
- evidence text not null check (length(btrim(evidence)) between 1 and 2000),
- created_at timestamptz not null default now()
+ evidence text not null check (length(evidence) between 1 and 2000 and evidence ~ '[^[:space:]]'),
+ created_at timestamptz not null default clock_timestamp()
 );
 create index sales_outcome_events_lookup on public.sales_outcome_events(business_id,lead_id,created_at desc,id desc);
 alter table public.sales_outcome_events enable row level security;
