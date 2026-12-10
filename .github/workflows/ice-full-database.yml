@@ -685,6 +685,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Match Supabase authenticated access to auth.uid() in disposable CI only.
+          psql -v ON_ERROR_STOP=1 -c 'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;'
           psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/drafts/sales_outcome_events.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
