@@ -27,7 +27,7 @@ export function SalesOutcomes({businessId,leads,events,loadError}:{businessId:st
   }catch(e){setError(e instanceof Error?e.message:'Unable to record outcome')}
   finally{locked.current=false;setBusy(false)}
  }
- return <section id="sales-outcomes" className="mt-8 rounded-2xl border bg-white p-6">
+ return <section id="sales-outcomes" className="mt-8 scroll-mt-6 rounded-2xl border bg-white p-6">
  <h2 className="text-lg font-bold">Sales conversion management</h2>
  <p className="text-sm text-slate-600">Record verified business outcomes. AI interest, qualification and contact consent are not conversions. No external messages or payments are initiated.</p>
  {loadError?<p role="alert" className="mt-4 text-red-700">Unable to load conversion history. Recording is disabled.</p>:<>
