@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { LayoutDashboard, Users, MessagesSquare, Settings } from 'lucide-react'
+import { LayoutDashboard, Users, MessagesSquare, Settings, ChartNoAxesCombined, ClipboardCheck } from 'lucide-react'
 
 const items = [
  {id:'overview',label:'Overview',Icon:LayoutDashboard},
@@ -8,10 +8,12 @@ const items = [
  {id:'business-knowledge',label:'Business knowledge',Icon:Settings},
  {id:'conversations',label:'Conversations',Icon:MessagesSquare},
  {id:'ice-monitoring',label:'Intelligent Conversation Engine',Icon:MessagesSquare},
+ {id:'sales-performance',label:'Sales performance',Icon:ChartNoAxesCombined},
+ {id:'sales-outcomes',label:'Sales conversion management',Icon:ClipboardCheck},
  {id:'human-follow-ups',label:'Follow-up management',Icon:Settings},
  {id:'human-reviews',label:'Qualification review',Icon:Settings},
 ]
-export function DashboardNav({hasWorkspace,showIce=false}:{hasWorkspace:boolean;showIce?:boolean}) {
+export function DashboardNav({hasWorkspace,showIce=false,showSalesOutcomes=false}:{hasWorkspace:boolean;showIce?:boolean;showSalesOutcomes?:boolean}) {
  const [active,setActive]=useState('overview')
  useEffect(()=>{
   let frame=0
@@ -30,6 +32,6 @@ export function DashboardNav({hasWorkspace,showIce=false}:{hasWorkspace:boolean;
   const observer=new ResizeObserver(schedule)
   observer.observe(document.documentElement)
   return()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule);window.removeEventListener('hashchange',hash)}
- },[hasWorkspace,showIce])
- return <nav aria-label="Dashboard sections" className="mt-12 space-y-3 text-sm">{items.filter(i=>(hasWorkspace||i.id==='overview')&&(i.id!=='ice-monitoring'||showIce)).map(({id,label,Icon})=><a key={id} href={'#'+id} onClick={()=>setActive(id)} aria-current={active===id?'location':undefined} className={'flex items-center gap-3 rounded-xl p-3 '+(active===id?'bg-indigo-50 font-semibold text-indigo-700 hover:bg-indigo-100':'text-slate-500 hover:bg-slate-50 hover:text-indigo-700')}><Icon size={18}/>{label}</a>)}</nav>
+ },[hasWorkspace,showIce,showSalesOutcomes])
+ return <nav aria-label="Dashboard sections" className="mt-12 space-y-3 text-sm">{items.filter(i=>(hasWorkspace||i.id==='overview')&&(i.id!=='ice-monitoring'||showIce)&&(!['sales-performance','sales-outcomes'].includes(i.id)||showSalesOutcomes)).map(({id,label,Icon})=><a key={id} href={'#'+id} onClick={()=>setActive(id)} aria-current={active===id?'location':undefined} className={'flex items-center gap-3 rounded-xl p-3 '+(active===id?'bg-indigo-50 font-semibold text-indigo-700 hover:bg-indigo-100':'text-slate-500 hover:bg-slate-50 hover:text-indigo-700')}><Icon size={18}/>{label}</a>)}</nav>
 }
