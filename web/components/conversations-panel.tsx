@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
-type Lead = { id: string; name: string | null }
+type Lead = { id: string; name: string | null; contact_email?:string|null; phone?:string|null }
 type Message = { id: string; direction: string; message: string; created_at: string }
 type Snapshot = { messages: Message[]; assessment: { completeness_score: number; missing_fields: string[]; next_action: string; qualification_decision: string } | null; qualification: { budget: string | null; timeline: string | null } | null }
 
@@ -37,7 +37,7 @@ export function ConversationsPanel({businessId,leads}:{businessId:string;role:st
     <label htmlFor="conversation-lead" className="mt-5 block text-sm font-semibold">Lead conversation</label>
     <select id="conversation-lead" className="mt-2 w-full rounded-xl border p-3 text-sm" value={leadId} onChange={e=>{setLeadId(e.target.value);setLoaded(null);setError('')}}>
       {!leads.length&&<option value="">No eligible leads</option>}
-      {leads.map(l=><option key={l.id} value={l.id}>{l.name||'Unnamed lead'} — {l.id}</option>)}
+      {leads.map(l=><option key={l.id} value={l.id}>{l.name||'Unnamed lead'} — {[l.contact_email,l.phone].filter(Boolean).join(' · ')||'No contact details recorded'} ({l.id.slice(0,8)})</option>)}
     </select>
     {snapshot?.assessment&&<div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-3">
       <p><strong>Completeness:</strong> {snapshot.assessment.completeness_score}%</p>
