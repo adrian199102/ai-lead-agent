@@ -69,3 +69,5 @@ input { @apply rounded-xl border border-slate-200 bg-white px-4 py-3 outline-non
 .enterprise-dashboard #sales-monitoring th:first-child { min-width: 13rem; }
 .enterprise-dashboard #sales-monitoring th:last-child { min-width: 16rem; }
 .enterprise-dashboard #sales-monitoring td:nth-child(8) { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Preview rebuild for updated guarded conversation API routing. */
