@@ -31,7 +31,7 @@ export function SalesOutcomes({businessId,leads,events,loadError}:{businessId:st
   finally{locked.current=false;setBusy(false)}
  }
  return <section id="sales-outcomes" className="mt-8 scroll-mt-6 rounded-2xl border bg-white p-6">
- <h2 className="text-lg font-bold">Sales conversion management</h2>
+ <h2 className="text-lg font-bold">Conversion Management</h2>
  <p className="text-sm text-slate-600">Record verified business outcomes. AI interest, qualification and contact consent are not conversions. No external messages or payments are initiated.</p>
  {loadError?<p role="alert" className="mt-4 text-red-700">Unable to load conversion history. Recording is disabled.</p>:<>
  <div className="mt-3"><button type="button" disabled={busy||refreshing} aria-busy={refreshing} onClick={()=>startRefresh(()=>router.refresh())} className="inline-flex items-center gap-2 rounded border px-3 py-1 text-sm text-indigo-700 disabled:opacity-60"><RefreshCw size={16} aria-hidden="true" className={refreshing?"animate-spin":""}/>{refreshing?"Refreshing leads...":"Refresh leads"}</button><span role="status" className="sr-only">{refreshing?"Refreshing leads":""}</span></div>
