@@ -45,3 +45,30 @@ begin
 end $fn$;
 revoke all on function public.record_sales_outcome(uuid,uuid,uuid,text,text) from public,anon,authenticated,service_role;
 grant execute on function public.record_sales_outcome(uuid,uuid,uuid,text,text) to authenticated;
+
+-- All-time current outcome distribution, not historical event totals.
+create function public.sales_outcome_metrics(p_business_id uuid)
+returns jsonb language plpgsql stable security invoker set search_path='' as $fn$
+declare result jsonb;
+begin
+ if auth.uid() is null or not exists(select 1 from public.business_memberships m where m.business_id=p_business_id and m.user_id=auth.uid() and m.role in ('owner','admin')) then
+  raise exception 'Access denied' using errcode='42501';
+ end if;
+ with latest as (
+  select distinct on (lead_id) lead_id,outcome from public.sales_outcome_events
+  where business_id=p_business_id order by lead_id,created_at desc,id desc
+ ), counts as (
+  select count(*) as total,
+   count(*) filter(where e.outcome='won') as won,
+   count(*) filter(where e.outcome='lost') as lost,
+   count(*) filter(where e.outcome='pending') as pending,
+   count(*) filter(where e.lead_id is null) as unrecorded
+  from public.leads l left join latest e on e.lead_id=l.id where l.business_id=p_business_id
+ )
+ select jsonb_build_object('total',total,'won',won,'lost',lost,'pending',pending,'unrecorded',unrecorded,
+ 'win_rate',round(100.0*won/nullif(won+lost,0),2),
+ 'conversion_rate',round(100.0*won/nullif(total,0),2)) into result from counts;
+ return result;
+end $fn$;
+revoke all on function public.sales_outcome_metrics(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.sales_outcome_metrics(uuid) to authenticated;
