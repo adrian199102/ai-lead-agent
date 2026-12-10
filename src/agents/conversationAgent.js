@@ -60,10 +60,10 @@ export function validateGrounding(reply,input,history=[]) {
 // Pre-response guidance is advisory, never authorization or a service promise.
 export function salesResponseObjective(message,state={}) {
   const readiness=assessCustomerReadiness({state,message})
-  if(readiness.readiness==='expressed_interest') return 'Acknowledge explicit interest. Briefly recap known requirements and offer a concrete next step such as a requirements summary for review; ask permission before human follow-up. Do not imply purchase consent or promise contact.'
+  if(readiness.readiness==='expressed_interest') return 'Acknowledge explicit interest. Recap known requirements and recommend exactly one next step, preferably a requirements summary for review. Ask at most one question about that step; do not list alternatives or proactively offer human assistance as a second option. If human follow-up is appropriate, ask permission first. Do not imply purchase consent or promise contact.'
   if(/^(?:i am|i'm|we are|we're) not ready to (?:proceed|move forward|purchase|buy)(?: yet)?[.!]?$/i.test(message.trim())) return 'Respect hesitation without pressure or further qualification questions.'
   if(!state.timeline && /^(?:my|our) budget is\s+(?:PHP|USD|EUR|GBP|₱|\$)\s*[\d,.]+[.!]?$/i.test(message.trim())) return 'Acknowledge the budget and, if useful and not previously declined, ask one focused question about the missing target start timeline.'
-  if(/^(?:can you |could you |please )?(?:summari[sz]e|recap)\b/i.test(message.trim())) return 'Provide a concise requirements summary. Separate customer-stated goals and constraints from suggested options and unknowns; do not ask another question.'
+  if(/^(?:can you |could you |please )?(?:summari[sz]e|recap)\b/i.test(message.trim())) return 'Provide a concise summary with three labeled sections: Confirmed requirements (customer-stated goals, constraints and concerns), Outstanding requirements (material unknowns), and Suggested next step (one recommendation, not a commitment). Include all three even if no unknowns are identified; do not invent facts or ask another question. Distinguish interest from purchase confirmation.'
   if(/^(?:i am|i'm|we are|we're) (?:concerned|worried) about (?:the )?(?:price|cost|budget|timeline|delivery|implementation)[.!]?$/i.test(message.trim())) return 'Acknowledge the concern without pressure. Address it only using approved facts; if information is missing, say so and offer one useful clarification. Do not promise discounts, feasibility or outcomes.'
   return null
 }
