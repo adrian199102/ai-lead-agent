@@ -22,3 +22,16 @@ test('guarded objective is included before reservation and one model dispatch',a
  assert.equal(calls,1)
  assert.equal(reservations,1)
 })
+
+test('Part 10 summary and objection guidance remains advisory',()=>{
+ assert.match(salesResponseObjective('Please summarize my requirements.'),/customer-stated goals/)
+ assert.match(salesResponseObjective("I'm concerned about the cost."),/approved facts/)
+ assert.equal(salesResponseObjective("I'm not concerned about the cost."),null)
+ assert.equal(salesResponseObjective('He said I am concerned about the cost.'),null)
+})
+test('Part 10 denial does not dispatch a model',async()=>{
+ let calls=0
+ const result=await conversationAgent({message:"I'm concerned about the cost."},{client:{chat:{completions:{create:async()=>{calls++;throw Error('unexpected dispatch')}}}},assessQuality:true,authorize:async()=>({allow:false,reason:'token_limit'})})
+ assert.equal(result.denied,true)
+ assert.equal(calls,0)
+})
