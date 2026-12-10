@@ -1,7 +1,8 @@
 'use client'
 import {useRef,useState} from 'react'
 import {useRouter} from 'next/navigation'
-type Lead={id:string;name:string|null}
+type Lead={id:string;name:string|null;contact_email?:string|null;phone?:string|null}
+function leadLabel(l:Lead){return `${l.name||'Unnamed lead'} — ${l.contact_email||l.phone||'No contact details'} (${l.id.slice(0,8)})`}
 type Event={id:string;lead_id:string;outcome:string;evidence:string;created_at:string}
 export function SalesOutcomes({businessId,leads,events,loadError}:{businessId:string;leads:Lead[];events:Event[];loadError:boolean}){
  const router=useRouter()
@@ -31,9 +32,10 @@ export function SalesOutcomes({businessId,leads,events,loadError}:{businessId:st
  <h2 className="text-lg font-bold">Sales conversion management</h2>
  <p className="text-sm text-slate-600">Record verified business outcomes. AI interest, qualification and contact consent are not conversions. No external messages or payments are initiated.</p>
  {loadError?<p role="alert" className="mt-4 text-red-700">Unable to load conversion history. Recording is disabled.</p>:<>
+ <button type="button" disabled={busy} onClick={()=>router.refresh()} className="mt-3 rounded border px-3 py-1 text-sm text-indigo-700">Refresh leads</button>
  <form className="mt-4 space-y-3" onSubmit={e=>{e.preventDefault();void save()}}>
  <fieldset disabled={busy} className="space-y-3">
- <label className="block text-sm">Lead (latest 50)<select required className="mt-1 block w-full rounded border p-2" value={lead} onChange={e=>{setLead(e.target.value);setConfirmed(false)}}><option value="">Select lead</option>{leads.map(l=><option key={l.id} value={l.id}>{l.name||'Unnamed lead'} ({l.id.slice(0,8)})</option>)}</select></label>
+ <label className="block text-sm">Lead (latest 50)<select required className="mt-1 block w-full rounded border p-2" value={lead} onChange={e=>{setLead(e.target.value);setConfirmed(false)}}><option value="">Select lead</option>{leads.map(l=><option key={l.id} value={l.id}>{leadLabel(l)}</option>)}</select></label>
  <label className="block text-sm">Outcome<select className="mt-1 block w-full rounded border p-2" value={outcome} onChange={e=>{setOutcome(e.target.value);setConfirmed(false)}}>{['pending','won','lost'].map(o=><option key={o}>{o}</option>)}</select></label>
  <label className="block text-sm">Supporting evidence<textarea required maxLength={2000} className="mt-1 block w-full rounded border p-2" value={evidence} onChange={e=>{setEvidence(e.target.value);setConfirmed(false)}}/></label>
  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I confirm this outcome is supported by business evidence.</label>
@@ -41,7 +43,7 @@ export function SalesOutcomes({businessId,leads,events,loadError}:{businessId:st
  </fieldset></form>
  {notice&&<p role="status" className="mt-2 text-green-700">{notice}</p>}{error&&<p role="alert" className="mt-2 text-red-700">{error} Retry unchanged details to reuse the event ID.</p>}
  <h3 className="mt-6 font-semibold">Recent outcome history (latest 100 events, newest insertion first)</h3>
- {!events.length?<p className="text-sm text-slate-500">No recorded outcomes.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Lead','Outcome','Evidence','Recorded (UTC)'].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{events.map(e=><tr key={e.id} className="border-t"><td className="p-2">{leads.find(l=>l.id===e.lead_id)?.name||e.lead_id}</td><td className="p-2">{e.outcome}</td><td className="p-2 whitespace-pre-wrap break-words">{e.evidence}</td><td className="p-2">{new Date(e.created_at).toISOString()}</td></tr>)}</tbody></table></div>}
+ {!events.length?<p className="text-sm text-slate-500">No recorded outcomes.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Lead','Outcome','Evidence','Recorded (UTC)'].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{events.map(e=><tr key={e.id} className="border-t"><td className="p-2">{(()=>{const l=leads.find(l=>l.id===e.lead_id);return l?leadLabel(l):e.lead_id})()}</td><td className="p-2">{e.outcome}</td><td className="p-2 whitespace-pre-wrap break-words">{e.evidence}</td><td className="p-2">{new Date(e.created_at).toISOString()}</td></tr>)}</tbody></table></div>}
  </>}
  </section>
 }
