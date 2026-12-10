@@ -35,3 +35,23 @@ test('Part 10 denial does not dispatch a model',async()=>{
  assert.equal(result.denied,true)
  assert.equal(calls,0)
 })
+
+test('focused readiness guidance avoids competing next actions',()=>{
+ const objective=salesResponseObjective("I'm ready to proceed.",{budget:'PHP 50,000',timeline:'three months'})
+ assert.match(objective,/exactly one next step/)
+ assert.match(objective,/at most one question/)
+ assert.match(objective,/do not list alternatives/)
+ assert.match(objective,/Do not imply purchase consent/)
+})
+test('actionable summary objective reaches single authorized model call',async()=>{
+ let calls=0,reservations=0
+ const result=await conversationAgent({message:'Can you summarize my requirements?',state:{budget:'PHP 50,000',timeline:'three months'}},{assessQuality:true,authorize:async n=>{reservations++;assert.ok(n>0);return {allow:true}},client:{chat:{completions:{create:async request=>{
+ calls++
+ const prompt=request.messages[0].content
+ for(const label of ['Confirmed requirements','Outstanding requirements','Suggested next step','do not invent facts','do not invent facts or ask another question']) assert.ok(prompt.includes(label))
+ return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({reply:'Confirmed requirements: PHP 50,000. Outstanding requirements: scope. Suggested next step: review scope.',intent:'summary',budget:null,timeline:null,requiresHumanReview:false,productive:true})}}]}
+ }}}}})
+ assert.equal(result.fallback,false)
+ assert.equal(calls,1)
+ assert.equal(reservations,1)
+})
