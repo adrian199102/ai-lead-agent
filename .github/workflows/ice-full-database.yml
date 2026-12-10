@@ -850,3 +850,30 @@ jobs:
           grep -Fx "$E" /tmp/outcome-a
           grep -Fx "$E" /tmp/outcome-b
           test "$(psql -At -v ON_ERROR_STOP=1 -c "select count(*) from public.sales_outcome_events where business_id='$B' and lead_id='$L'")" = 1
+          # Distinct outcomes must both survive; latest means insertion timestamp, UUID tie-break.
+          E2=$(psql -At -c 'select gen_random_uuid()')
+          E3=$(psql -At -c 'select gen_random_uuid()')
+          distinct_record() {
+            psql -At -v ON_ERROR_STOP=1 <<SQL
+          begin;
+          set local role authenticated;
+          set local request.jwt.claim.sub = '$U';
+          select (public.record_sales_outcome('$1','$B','$L','$2','Distinct concurrent outcome')).id;
+          commit;
+          SQL
+          }
+          distinct_record "$E2" lost > /tmp/outcome-c & A=$!
+          distinct_record "$E3" pending > /tmp/outcome-d & C=$!
+          wait "$A"
+          wait "$C"
+          grep -Fx "$E2" /tmp/outcome-c
+          grep -Fx "$E3" /tmp/outcome-d
+          test "$(psql -At -v ON_ERROR_STOP=1 -c "select count(*) from public.sales_outcome_events where business_id='$B' and lead_id='$L'")" = 3
+          EXPECTED=$(psql -At -v ON_ERROR_STOP=1 -c "select outcome from public.sales_outcome_events where business_id='$B' and lead_id='$L' order by created_at desc,id desc limit 1")
+          ACTUAL=$(psql -At -v ON_ERROR_STOP=1 <<SQL
+          set role authenticated;
+          set request.jwt.claim.sub = '$U';
+          select case when (m->>'lost')::int=1 then 'lost' when (m->>'pending')::int=1 then 'pending' else 'unexpected' end from (select public.sales_outcome_metrics('$B') m) q;
+          SQL
+          )
+          test "$(printf '%s\n' "$ACTUAL" | tail -1)" = "$EXPECTED"
