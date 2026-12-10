@@ -681,13 +681,13 @@ jobs:
           rollback;
           SQL
 
-      - name: Sales outcome draft regression
+      - name: Sales outcome migration regression
         shell: bash
         run: |
           set -euo pipefail
           # Match Supabase authenticated access to auth.uid() in disposable CI only.
           psql -v ON_ERROR_STOP=1 -c 'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;'
-          psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/drafts/sales_outcome_events.sql
+          psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/migrations/20261210111203_part10_sales_outcome_tracking.sql
           psql -v ON_ERROR_STOP=1 <<'SQL'
           begin;
           do $qa$
