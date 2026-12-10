@@ -1,11 +1,13 @@
 'use client'
-import {useRef,useState} from 'react'
+import {useRef,useState,useTransition} from 'react'
+import {RefreshCw} from 'lucide-react'
 import {useRouter} from 'next/navigation'
 type Lead={id:string;name:string|null;contact_email?:string|null;phone?:string|null}
 function leadLabel(l:Lead){return `${l.name||'Unnamed lead'} — ${l.contact_email||l.phone||'No contact details'} (${l.id.slice(0,8)})`}
 type Event={id:string;lead_id:string;outcome:string;evidence:string;created_at:string}
 export function SalesOutcomes({businessId,leads,events,loadError}:{businessId:string;leads:Lead[];events:Event[];loadError:boolean}){
  const router=useRouter()
+ const [refreshing,startRefresh]=useTransition()
  const [lead,setLead]=useState('')
  const [outcome,setOutcome]=useState('pending')
  const [evidence,setEvidence]=useState('')
@@ -32,7 +34,7 @@ export function SalesOutcomes({businessId,leads,events,loadError}:{businessId:st
  <h2 className="text-lg font-bold">Sales conversion management</h2>
  <p className="text-sm text-slate-600">Record verified business outcomes. AI interest, qualification and contact consent are not conversions. No external messages or payments are initiated.</p>
  {loadError?<p role="alert" className="mt-4 text-red-700">Unable to load conversion history. Recording is disabled.</p>:<>
- <button type="button" disabled={busy} onClick={()=>router.refresh()} className="mt-3 rounded border px-3 py-1 text-sm text-indigo-700">Refresh leads</button>
+ <div className="mt-3"><button type="button" disabled={busy||refreshing} aria-busy={refreshing} onClick={()=>startRefresh(()=>router.refresh())} className="inline-flex items-center gap-2 rounded border px-3 py-1 text-sm text-indigo-700 disabled:opacity-60"><RefreshCw size={16} aria-hidden="true" className={refreshing?"animate-spin":""}/>{refreshing?"Refreshing leads...":"Refresh leads"}</button><span role="status" className="sr-only">{refreshing?"Refreshing leads":""}</span></div>
  <form className="mt-4 space-y-3" onSubmit={e=>{e.preventDefault();void save()}}>
  <fieldset disabled={busy} className="space-y-3">
  <label className="block text-sm">Lead (latest 50)<select required className="mt-1 block w-full rounded border p-2" value={lead} onChange={e=>{setLead(e.target.value);setConfirmed(false)}}><option value="">Select lead</option>{leads.map(l=><option key={l.id} value={l.id}>{leadLabel(l)}</option>)}</select></label>
