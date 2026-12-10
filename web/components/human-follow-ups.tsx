@@ -1,7 +1,9 @@
 'use client'
 import {useEffect,useState} from 'react'
 import {useRouter} from 'next/navigation'
-type Lead={id:string;name:string|null}
+type Lead={id:string;name:string|null;contact_email?:string|null;phone?:string|null;contact_consent?:boolean|null;preferred_contact_method?:string|null}
+const contactLabel=(l?:Lead)=>[l?.contact_email,l?.phone].filter(Boolean).join(' · ')||'No contact details recorded'
+const consentLabel=(l?:Lead)=>l?.contact_consent===true?'Granted':l?.contact_consent===false?'Not granted':'Unknown'
 type Assessment={lead_id:string;next_action:string;qualification_decision:string}
 type FollowUp={id:string;lead_id:string;assigned_to:string|null;question:string;response:string|null;due_at:string|null;status:string;created_at:string}
 type Member={user_id:string;role:string;email?:string}
@@ -62,7 +64,7 @@ export function HumanFollowUps({businessId,role,leads,assessments,initialFollowU
    <h3 className="font-semibold">Assign a follow-up</h3>
    <label className="mt-3 block text-sm" htmlFor="follow-lead">Lead awaiting follow-up</label>
    <select id="follow-lead" className="mt-1 w-full rounded-lg border p-2 text-sm" value={leadId} onChange={e=>setLeadId(e.target.value)}>
-    <option value="">Select lead</option>{awaiting.map(a=><option key={a.lead_id} value={a.lead_id}>{leads.find(l=>l.id===a.lead_id)?.name||a.lead_id}</option>)}
+    <option value="">Select lead</option>{awaiting.map(a=><option key={a.lead_id} value={a.lead_id}>{(()=>{const l=leads.find(l=>l.id===a.lead_id);return `${l?.name||a.lead_id} — ${contactLabel(l)} (${a.lead_id.slice(0,8)})`})()}</option>)}
    </select>
    <label className="mt-3 block text-sm" htmlFor="follow-question">Question / information needed (optional; defaults to review note)</label>
    <textarea id="follow-question" className="mt-1 w-full rounded-lg border p-2 text-sm" maxLength={2000} rows={2} value={question} onChange={e=>setQuestion(e.target.value)}/>
@@ -77,7 +79,7 @@ export function HumanFollowUps({businessId,role,leads,assessments,initialFollowU
   <h3 className="mt-6 font-semibold">Follow-up tracker</h3>
   {items.length===0?<p className="mt-3 text-sm text-slate-500">No follow-ups created yet. Use Request More Information in Qualification Review to start one.</p>:
   <div className="mt-3 space-y-4">{items.map(f=><div key={f.id} className="rounded-xl border p-4 text-sm">
-   <div className="flex flex-wrap items-center justify-between gap-2"><strong>{leads.find(l=>l.id===f.lead_id)?.name||f.lead_id}</strong><button type="button" aria-expanded={expanded.includes(f.id)} aria-controls={'follow-details-'+f.id} className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 font-medium text-indigo-700 hover:bg-indigo-100" onClick={()=>setExpanded(old=>old.includes(f.id)?old.filter(id=>id!==f.id):[...old,f.id])}>{f.status==='open'?'Open':f.status==='resolved'?'Resolved':f.status} · {expanded.includes(f.id)?'Hide details':'View details'}</button></div>
+   <div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0 flex-1">{(()=>{const l=leads.find(l=>l.id===f.lead_id);return <><strong>{l?.name||f.lead_id}</strong><p className="mt-1 break-all text-slate-600">{contactLabel(l)}</p><p className="mt-1 text-xs text-slate-500">Contact consent: {consentLabel(l)} · Preferred channel: {l?.preferred_contact_method||'Not recorded'}</p></>})()}</div><button type="button" aria-expanded={expanded.includes(f.id)} aria-controls={'follow-details-'+f.id} className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 font-medium text-indigo-700 hover:bg-indigo-100" onClick={()=>setExpanded(old=>old.includes(f.id)?old.filter(id=>id!==f.id):[...old,f.id])}>{f.status==='open'?'Open':f.status==='resolved'?'Resolved':f.status} · {expanded.includes(f.id)?'Hide details':'View details'}</button></div>
    <div id={'follow-details-'+f.id} hidden={!expanded.includes(f.id)}>
    <p className="mt-2"><strong>Needed:</strong> {f.question}</p>
    <p className="mt-1 text-slate-600">Assigned: {memberLabel(f.assigned_to)} · Due: {f.due_at?new Date(f.due_at).toLocaleString():'Not set'}</p>
