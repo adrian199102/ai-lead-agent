@@ -1,0 +1,879 @@
+name: ICE full database integration
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: ice_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ice_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local-ci-only
+      PGDATABASE: ice_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reconstruct database
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon; create role authenticated; create role service_role bypassrls;
+          create schema extensions;
+          create extension pgcrypto with schema extensions;
+          create schema auth;
+          create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+          create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/baseline.sql
+          # Exact applied migration history, excluding superseded development copies.
+          for migration in \
+            20261122122328_secure_existing_tables_and_tenant_foundation.sql \
+            20261122122436_transactional_qualified_lead_rpc.sql \
+            20261122122636_tenant_scoped_read_policies.sql \
+            20261123114232_workspace_invitation_roles.sql \
+            20261123121120_workspace_member_management_rbac.sql \
+            20261123123933_phase2_qualification_policy_and_assessment_history.sql \
+            20261123124000_phase2_owner_admin_qualification_rule_configuration.sql \
+            20261124115224_append_inbound_lead_message.sql \
+            20261124120316_append_and_assess_inbound_message.sql \
+            20261124122111_automated_conversation_responses.sql \
+            20261124124250_workspace_conversation_message_reads.sql \
+            20261124124950_human_qualification_review.sql \
+            20261124125050_human_review_assessment_statuses.sql \
+            20261124130658_human_follow_up_management.sql \
+            20261124133139_workspace_currency_settings.sql \
+            20261125110719_shared_messaging_channel_metadata.sql \
+            20261125110954_website_chat_secure_sessions.sql \
+            20261125111007_website_chat_first_reply_and_replay.sql \
+            20261125111017_website_chat_session_throttle.sql \
+            20261125111108_website_chat_owner_settings_policies.sql \
+            20261125114304_website_chat_contact_preferences_and_consent.sql \
+            20261125121655_conversation_turns_foundation.sql \
+            20261125121837_conversation_reservation_context_release.sql \
+            20261125121954_complete_conversation_turn.sql \
+            20261125122532_business_knowledge_context.sql \
+            20261130023041_workspace_rbac_security_hardening.sql; do
+            echo "Applying $migration"
+            psql -v ON_ERROR_STOP=1 -f "supabase/migrations/$migration"
+          done
+          for name in ice_guardrail_state ice_human_handover ice_guarded_completion ice_monitoring; do
+            psql -v ON_ERROR_STOP=1 -f "supabase/drafts/$name.sql"
+          done
+      - name: Business knowledge management regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202130000_business_knowledge_management.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/business_knowledge_management.sql
+      - name: Concurrent business knowledge activation
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          b=$(q "insert into businesses(name) values('BKL concurrency QA') returning id")
+          u=$(q "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'bkl-race@example.invalid',now()) returning id")
+          q "insert into business_memberships(business_id,user_id,role) values('$b','$u','owner'); insert into business_knowledge(business_id,category,title,content,is_active) select '$b','faq','QA '||i,'QA fact',true from generate_series(1,9) i"
+          prefix="set local role authenticated; select set_config('request.jwt.claim.sub','$u',true);"
+          first="select public.save_business_knowledge('$b',null,'faq','Race A','QA',true)"
+          second="select public.save_business_knowledge('$b',null,'faq','Race B','QA',true)"
+          PGAPPNAME=bkl-first q "begin; $prefix $first; select pg_sleep(8); commit" >/tmp/bkl-first.log &
+          a=$!
+          for i in {1..100}; do
+            [[ $(q "select count(*) from pg_stat_activity where application_name='bkl-first' and wait_event='PgSleep'") == 1 ]] && break
+            sleep .05
+          done
+          [[ $(q "select count(*) from pg_stat_activity where application_name='bkl-first' and wait_event='PgSleep'") == 1 ]]
+          PGAPPNAME=bkl-second psql -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "begin; $prefix $second; commit" >/tmp/bkl-second.log 2>&1 &
+          c=$!
+          blocked=0
+          for i in {1..100}; do
+            if [[ $(q "select count(*) from pg_stat_activity where application_name='bkl-second' and cardinality(pg_blocking_pids(pid))>0") == 1 ]]; then blocked=1; break; fi
+            sleep .05
+          done
+          wait "$a"
+          if wait "$c"; then echo "Unexpected concurrent activation success"; exit 1; fi
+          [[ "$blocked" == 1 ]]
+          grep -q '22023' /tmp/bkl-second.log
+          [[ $(q "select count(*) from business_knowledge where business_id='$b' and is_active") == 10 ]]
+          echo "BKL-014 passed with observed lock contention"
+      - name: Concurrent human escalation completion
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          u=40000000-0000-0000-0000-000000000001
+          b=$(q "insert into businesses(name) values('Synthetic QA') returning id")
+          q "insert into auth.users(id,email,email_confirmed_at) values('$u','qa@example.invalid',now()); insert into business_memberships(business_id,user_id,role) values('$b','$u','owner')"
+          w=$(q "insert into website_chat_widgets(business_id,enabled) values('$b',true) returning id")
+          h=$(printf 'a%.0s' {1..64})
+          s=$(q "insert into website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values('$w','$b','$h',now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id")
+          lease=$(q "select reserve_conversation_turn('$w','$h','handover-race-001','Human please')->>'id'")
+          [[ $(q "select reserve_ice_model_attempt('$lease',1000)->>'allow'") == true ]]
+          complete="select complete_guarded_ice_turn('$lease','Human please','QA',null,null,100,20,10,'qa',true,true,false,null)"
+          q "begin; $complete; select pg_sleep(4); commit" >/tmp/handover-a &
+          a=$!
+          ready=0
+          for i in {1..50}; do
+            if [[ $(q "select count(*) from pg_stat_activity where pid<>pg_backend_pid() and wait_event='PgSleep' and query like '%select pg_sleep(4)%'") -ge 1 ]]; then ready=1; break; fi
+            sleep .05
+          done
+          [[ $ready == 1 ]]
+          q "$complete" >/tmp/handover-b &
+          c=$!
+          blocked=0
+          for i in {1..50}; do
+            if [[ $(q "select count(*) from pg_stat_activity where cardinality(pg_blocking_pids(pid))>0") -ge 1 ]]; then blocked=1; break; fi
+            sleep .05
+          done
+          wait "$a"; wait "$c"
+          [[ $blocked == 1 ]]
+          [[ $(grep '^{' /tmp/handover-a) == $(grep '^{' /tmp/handover-b) ]]
+          [[ $(q "select count(*) from human_follow_ups where business_id='$b' and assigned_to='$u' and status='open'") == 1 ]]
+          [[ $(q "select count(*) from human_follow_up_events where business_id='$b'") == 1 ]]
+          [[ $(q "select count(*) from messages where business_id='$b'") == 2 ]]
+          [[ $(q "select ice_attempts||':'||ice_accounted_tokens||':'||ice_status from website_chat_sessions where id='$s'") == 1:120:human_follow_up ]]
+          echo "CON-004 passed with observed lock contention and exact replay"
+      - name: Finalized lead guardrail regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          u=40000000-0000-0000-0000-000000000001
+          b=$(q "insert into businesses(name) values('Finalized QA') returning id")
+          q "insert into business_memberships(business_id,user_id,role) values('$b','$u','owner')"
+          w=$(q "insert into website_chat_widgets(business_id,enabled) values('$b',true) returning id")
+          for decision in qualified disqualified; do
+            h=$(printf '%s' "$decision" | sha256sum | cut -d' ' -f1)
+            s=$(q "insert into website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values('$w','$b','$h',now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id")
+            lease=$(q "select reserve_conversation_turn('$w','$h','final-initial-001','Initial inquiry')->>'id'")
+            [[ $(q "select reserve_ice_model_attempt('$lease',1000)->>'allow'") == true ]]
+            lead=$(q "select complete_guarded_ice_turn('$lease','Initial inquiry','QA','5000','2 months',100,20,10,'qa',false,true,false,null)->>'leadId'")
+            # Seed finalized state directly; human review authorization is tested separately.
+            q "update qualification_assessments set qualification_decision='$decision',next_action='complete' where lead_id='$lead'; update leads set stage='$decision' where id='$lead'"
+            sleep 1.1
+            lease=$(q "select reserve_conversation_turn('$w','$h','final-human-002','Human please')->>'id'")
+            [[ $(q "select reserve_ice_model_attempt('$lease',1000)->>'allow'") == true ]]
+            result=$(q "select complete_guarded_ice_turn('$lease','Human please','QA',null,null,100,20,10,'qa',true,true,false,null)")
+            grep -q '"iceStatus": "completed"' <<< "$result"
+            grep -q '"requiresHumanReview": false' <<< "$result"
+            [[ $(q "select qualification_decision||':'||next_action from qualification_assessments where lead_id='$lead' and policy_version=1") == "$decision:complete" ]]
+            [[ $(q "select stage from leads where id='$lead'") == "$decision" ]]
+            [[ $(q "select count(*) from human_follow_ups where lead_id='$lead'") == 0 ]]
+            sleep 1.1
+            lease=$(q "select reserve_conversation_turn('$w','$h','final-stop-003','Again')->>'id'")
+            [[ $(q "select reserve_ice_model_attempt('$lease',100)->>'reason'") == completed ]]
+            [[ $(q "select ice_attempts||':'||ice_accounted_tokens from website_chat_sessions where id='$s'") == 2:240 ]]
+            before=$(q "select count(*) from messages where lead_id='$lead'")
+            if q "select complete_guarded_ice_turn('$lease','Again','QA',null,null,null,null,null,null,false,false,false,'blocked')" >/dev/null 2>&1; then echo "Forged denial accepted"; exit 1; fi
+            closed=$(q "select complete_guarded_ice_turn('$lease','Again','QA',null,null,null,null,null,null,false,false,false,'completed')")
+            grep -q '"iceStatus": "completed"' <<< "$closed"
+            grep -q 'This conversation is closed' <<< "$closed"
+            [[ $(q "select status from conversation_turns where lease_id='$lease'") == failed ]]
+            lease=$(q "select reserve_conversation_turn('$w','$h','final-stop-003','Again')->>'id'")
+            [[ $(q "select reserve_ice_model_attempt('$lease',100)->>'reason'") == completed ]]
+            [[ $(q "select complete_guarded_ice_turn('$lease','Again','QA',null,null,null,null,null,null,false,false,false,'completed')") == "$closed" ]]
+            q "update website_chat_sessions set ice_status='blocked' where id='$s'"
+            lease=$(q "select reserve_conversation_turn('$w','$h','final-block-004','Blocked inquiry')->>'id'")
+            [[ $(q "select reserve_ice_model_attempt('$lease',100)->>'reason'") == blocked ]]
+            result=$(q "select complete_guarded_ice_turn('$lease','Blocked inquiry','QA',null,null,null,null,null,null,false,false,false,'blocked')")
+            grep -q '"iceStatus": "blocked"' <<< "$result"
+            [[ $(q "select count(*) from messages where lead_id='$lead'") == "$before" ]]
+            [[ $(q "select count(*) from human_follow_ups where lead_id='$lead'") == 0 ]]
+            [[ $(q "select ice_attempts||':'||ice_accounted_tokens from website_chat_sessions where id='$s'") == 2:240 ]]
+            [[ $(q "select qualification_decision||':'||next_action from qualification_assessments where lead_id='$lead' and policy_version=1") == "$decision:complete" ]]
+            echo "Finalized $decision and closed-session regression passed"
+          done
+      - name: Protected widget protocol regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Mirror hosted Supabase service-role widget grants in vanilla PostgreSQL CI.
+          psql -v ON_ERROR_STOP=1 -c 'grant select, insert, update, delete on public.website_chat_widgets to service_role'
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/ice_protocol_gate.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $qa$
+          declare b uuid; w uuid; s uuid; l uuid; h text:=repeat('c',64); r jsonb;
+          begin
+           insert into public.businesses(name) values('Protocol QA') returning id into b;
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id into s;
+           l:=(public.reserve_conversation_turn(w,h,'legacy-001','Hello')->>'id')::uuid;
+           perform public.get_conversation_context(l);
+           update public.website_chat_widgets set ice_guardrails_required=true where id=w;
+           begin perform public.get_conversation_context(l); raise exception 'Legacy context accepted'; exception when insufficient_privilege then null; end;
+           begin perform public.complete_conversation_turn(l,'Hello','QA'); raise exception 'Legacy completion accepted'; exception when insufficient_privilege then null; end;
+           perform public.release_conversation_turn(l);
+           begin perform public.reserve_conversation_turn(w,h,'legacy-002','Hello'); raise exception 'Legacy reserve accepted'; exception when insufficient_privilege then null; end;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'guarded-001','Human please')->>'id')::uuid;
+           perform public.get_conversation_context(l);
+           begin perform public.complete_conversation_turn(l,'Human please','QA'); raise exception 'Guarded lease legacy completion accepted'; exception when insufficient_privilege then null; end;
+           if public.reserve_ice_model_attempt(l,1000)->>'allow' is distinct from 'true' then raise exception 'Authorization failed'; end if;
+           r:=public.complete_guarded_ice_turn(l,'Human please','QA',null,null,100,20,10,'qa',true,true,false,null);
+           if r->>'iceStatus' is distinct from 'human_follow_up' then raise exception 'Handover failed'; end if;
+           if public.reserve_conversation_turn(w,h,'guarded-001','Human please')->'result' is distinct from r then raise exception 'Replay mismatch'; end if;
+           update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'guarded-002','Again')->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,100)->>'reason' is distinct from 'human_follow_up' then raise exception 'Suspension failed'; end if;
+           perform public.complete_guarded_ice_turn(l,'Again','QA',null,null,null,null,null,null,false,false,false,'human_follow_up');
+           if (select count(*) from public.human_follow_ups where business_id=b)<>1 then raise exception 'Duplicate followup'; end if;
+          end $qa$;
+          SQL
+          echo "Protected widget protocol regression passed"
+      - name: Explicit zero-model handover regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261202115556_ice_explicit_handover.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; w uuid; s uuid; l uuid; u uuid:=gen_random_uuid(); h text:=repeat('e',64); r jsonb; msg text:='I want to speak to a real person.';
+          begin
+           insert into public.businesses(name) values('Explicit handover QA') returning id into b;
+           insert into auth.users(id,email,email_confirmed_at) values(u,'explicit@example.invalid',now());
+           insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','explicit@example.invalid',true,now()) returning id into s;
+           if has_function_privilege('anon','public.authorize_ice_handover(uuid)','execute') or has_function_privilege('authenticated','public.authorize_ice_handover(uuid)','execute') or not has_function_privilege('service_role','public.authorize_ice_handover(uuid)','execute') then raise exception 'Privilege mismatch'; end if;
+           l:=(public.reserve_conversation_turn(w,h,'legacy-explicit','Hello')->>'id')::uuid;
+           begin perform public.authorize_ice_handover(l); raise exception 'Legacy accepted'; exception when insufficient_privilege then null; end;
+           perform public.release_conversation_turn(l);
+           l:=(public.reserve_guarded_conversation_turn(w,h,'explicit-001',msg)->>'id')::uuid;
+           r:=public.authorize_ice_handover(l);
+           if r->>'reason' is distinct from 'human_review' or public.authorize_ice_handover(l) is distinct from r then raise exception 'Authorization mismatch'; end if;
+           r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,null,null,null,null,false,true,false,'human_review');
+           if r->>'iceStatus' is distinct from 'human_follow_up' then raise exception 'Handover failed'; end if;
+           if (select ice_attempts<>0 or ice_accounted_tokens<>0 from public.website_chat_sessions where id=s) then raise exception 'Unexpected usage'; end if;
+           if (select count(*) from public.human_follow_ups where business_id=b and assigned_to=u and status='open')<>1 then raise exception 'Owner assignment failed'; end if;
+           if public.reserve_guarded_conversation_turn(w,h,'explicit-001',msg)->'result' is distinct from r then raise exception 'Replay mismatch'; end if;
+          end $qa$;
+          rollback;
+          SQL
+      - name: Guardrail activation and closed reservation regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; b2 uuid; w uuid; w2 uuid; s uuid; l uuid; h text:=repeat('d',64); n bigint; state text;
+          begin
+           insert into public.businesses(name) values('Activation QA') returning id into b;
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
+           insert into public.businesses(name) values('Unrelated Activation QA') returning id into b2;
+           insert into public.website_chat_widgets(business_id,enabled) values(b2,true) returning id into w2;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id into s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'retry-001','Hello')->>'id')::uuid;
+           perform public.release_conversation_turn(l);
+           l:=(public.reserve_conversation_turn(w,h,'retry-001','Hello')->>'id')::uuid;
+           if (select ice_guarded_protocol from public.conversation_turns where lease_id=l) is distinct from false then raise exception 'Legacy marker retained'; end if;
+           begin perform public.require_ice_guardrails(w); raise exception 'Activation accepted outstanding legacy lease'; exception when sqlstate '55000' then null; end;
+           perform public.release_conversation_turn(l);
+           perform public.require_ice_guardrails(w);
+           if (select ice_guardrails_required from public.website_chat_widgets where id=w) is distinct from true then raise exception 'Activation failed'; end if;
+           if (select ice_guardrails_required from public.website_chat_widgets where id=w2) is distinct from false then raise exception 'Unrelated widget changed'; end if;
+           begin perform public.reserve_conversation_turn(w,h,'legacy-002','Hello'); raise exception 'Legacy accepted'; exception when insufficient_privilege then null; end;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'guarded-003','Hello')->>'id')::uuid;
+           if l is null then raise exception 'Guarded reservation failed'; end if;
+           perform public.release_conversation_turn(l);
+           select count(*) into n from public.conversation_turns where session_id=s;
+           foreach state in array array['completed','blocked'] loop
+            update public.website_chat_sessions set ice_status=state, ice_reason='human_review', ice_suspended_at=now() where id=s;
+            begin perform public.reserve_guarded_conversation_turn(w,h,'closed-004','Hello'); raise exception 'Closed reservation accepted'; exception when invalid_parameter_value then null; end;
+            if (select count(*) from public.conversation_turns where session_id=s)<>n then raise exception 'Closed reservation stored'; end if;
+           end loop;
+           if has_function_privilege('anon','public.require_ice_guardrails(uuid)','execute') or has_function_privilege('authenticated','public.require_ice_guardrails(uuid)','execute') then raise exception 'Client activation allowed'; end if;
+          end $qa$;
+          rollback;
+          SQL
+      - name: Concurrent ICE activation in both lock orders
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          blocked(){
+            for i in {1..100}; do
+              if [[ $(q "select count(*) from pg_stat_activity where application_name='$1' and cardinality(pg_blocking_pids(pid))>0") == 1 ]]; then return 0; fi
+              sleep .05
+            done
+            return 1
+          }
+          sleeping(){
+            for i in {1..100}; do
+              if [[ $(q "select count(*) from pg_stat_activity where application_name='$1' and wait_event='PgSleep'") == 1 ]]; then return 0; fi
+              sleep .05
+            done
+            return 1
+          }
+          for order in legacy activation; do
+            b=$(q "insert into businesses(name) values('Activation race $order') returning id")
+            w=$(q "insert into website_chat_widgets(business_id,enabled) values('$b',true) returning id")
+            h=$(printf '%s' "$w" | sha256sum | cut -d ' ' -f1)
+            s=$(q "insert into website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values('$w','$b','$h',now()+interval '10 minutes','email','qa@example.invalid',true,now()) returning id")
+            reserve="select public.reserve_conversation_turn('$w','$h','activation-race-001','Hello')"
+            activate="select public.require_ice_guardrails('$w')"
+            if [[ $order == legacy ]]; then first=$reserve; second=$activate; expected=55000; else first=$activate; second=$reserve; expected=42501; fi
+            PGAPPNAME=ice-activation-first q "begin; $first; select pg_sleep(8); commit" >/tmp/ice-activation-first &
+            a=$!
+            sleeping ice-activation-first
+            PGAPPNAME=ice-activation-second psql -X -qAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "$second" >/tmp/ice-activation-second 2>&1 &
+            c=$!
+            blocked ice-activation-second
+            wait "$a"
+            if wait "$c"; then echo "Unexpected success in $order race"; exit 1; fi
+            grep -q "$expected" /tmp/ice-activation-second
+            if [[ $order == legacy ]]; then
+              [[ $(q "select ice_guardrails_required from website_chat_widgets where id='$w'") == f ]]
+              [[ $(q "select count(*) from conversation_turns where session_id='$s' and status='processing' and not ice_guarded_protocol") == 1 ]]
+            else
+              [[ $(q "select ice_guardrails_required from website_chat_widgets where id='$w'") == t ]]
+              [[ $(q "select count(*) from conversation_turns where session_id='$s'") == 0 ]]
+              [[ $(q "select public.reserve_guarded_conversation_turn('$w','$h','activation-race-002','Hello')->>'status'") == reserved ]]
+            fi
+            echo "Activation race $order passed with observed lock contention"
+          done
+      - name: Password recovery authorization regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Mirror existing hosted Supabase service-role membership privileges in CI only.
+          psql -v ON_ERROR_STOP=1 -c 'grant select, update on public.business_memberships to service_role'
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/password_reset_authorization.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; b2 uuid; o uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); g uuid:=gen_random_uuid(); v uuid:=gen_random_uuid(); a2 uuid:=gen_random_uuid();
+          begin
+           insert into public.businesses(name) values('Password QA') returning id into b;
+           insert into public.businesses(name) values('Password QA other') returning id into b2;
+           insert into auth.users(id,email,email_confirmed_at) values(o,'pwd-owner@example.invalid',now()),(a,'pwd-admin@example.invalid',now()),(g,'pwd-agent@example.invalid',now()),(v,'pwd-viewer@example.invalid',now()),(a2,'pwd-admin2@example.invalid',now());
+           insert into public.business_memberships(business_id,user_id,role) values(b,o,'owner'),(b,a,'admin'),(b,g,'agent'),(b,v,'viewer'),(b,a2,'admin'),(b2,o,'owner');
+           perform set_config('qa.b',b::text,true); perform set_config('qa.b2',b2::text,true); perform set_config('qa.o',o::text,true); perform set_config('qa.a',a::text,true); perform set_config('qa.g',g::text,true); perform set_config('qa.v',v::text,true); perform set_config('qa.a2',a2::text,true);
+           if has_function_privilege('anon','public.authorize_workspace_password_reset(uuid,uuid,uuid)','execute') or has_function_privilege('authenticated','public.authorize_workspace_password_reset(uuid,uuid,uuid)','execute') then raise exception 'Client RPC access'; end if;
+          end $qa$;
+          set local role service_role;
+          do $qa$
+          declare b uuid:=current_setting('qa.b')::uuid; b2 uuid:=current_setting('qa.b2')::uuid; o uuid:=current_setting('qa.o')::uuid; a uuid:=current_setting('qa.a')::uuid; g uuid:=current_setting('qa.g')::uuid; v uuid:=current_setting('qa.v')::uuid; a2 uuid:=current_setting('qa.a2')::uuid; x record;
+          begin
+           perform public.authorize_workspace_password_reset(b,o,a);
+           perform public.authorize_workspace_password_reset(b,o,g);
+           perform public.authorize_workspace_password_reset(b,a,v);
+           for x in select * from (values(b,a,o),(b,a,a),(b,a,a2),(b,g,v),(b,v,g),(b2,o,g),(b2,a,o)) as q(w,actor,target) loop
+            begin perform public.authorize_workspace_password_reset(x.w,x.actor,x.target); raise exception 'Unauthorized accepted'; exception when insufficient_privilege then null; end;
+           end loop;
+           begin perform public.authorize_workspace_password_reset(b,o,g); raise exception 'Cooldown bypass'; exception when raise_exception then if sqlerrm<>'Recovery request limit reached' then raise; end if; end;
+           if (select count(*) from public.password_reset_requests where business_id=b)<>3 then raise exception 'Audit mismatch'; end if;
+           insert into public.password_reset_requests(business_id,requester_id,target_id) select b,o,gen_random_uuid() from generate_series(1,8);
+           update public.password_reset_requests set created_at=now()-interval '6 minutes' where target_id=g;
+           begin perform public.authorize_workspace_password_reset(b,o,g); raise exception 'Hourly bypass'; exception when raise_exception then if sqlerrm<>'Recovery request limit reached' then raise; end if; end;
+          end $qa$;
+          rollback;
+          SQL
+          echo "Password recovery authorization regression passed"
+      - name: Concurrent password recovery requests
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          b=$(q "insert into public.businesses(name) values('Concurrent recovery QA') returning id")
+          o=$(q "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'race-owner@example.invalid',now()) returning id")
+          g=$(q "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'race-agent@example.invalid',now()) returning id")
+          q "insert into public.business_memberships(business_id,user_id,role) values('$b','$o','owner'),('$b','$g','agent')"
+          call="select public.authorize_workspace_password_reset('$b','$o','$g')"
+          PGAPPNAME=pwd-race-first psql -X -qAt -v ON_ERROR_STOP=1 -c "begin; set local role service_role; $call; select pg_sleep(5); commit" > /tmp/pwd-first.log 2>&1 &
+          first=$!
+          for i in {1..40}; do
+            [[ $(q "select count(*) from pg_stat_activity where application_name='pwd-race-first' and wait_event='PgSleep'") == 1 ]] && break
+            sleep .1
+          done
+          [[ $(q "select count(*) from pg_stat_activity where application_name='pwd-race-first' and wait_event='PgSleep'") == 1 ]]
+          PGAPPNAME=pwd-race-second psql -X -qAt -v ON_ERROR_STOP=1 -c "begin; set local role service_role; $call; commit" > /tmp/pwd-second.log 2>&1 &
+          second=$!
+          blocked=0
+          for i in {1..30}; do
+            if [[ $(q "select count(*) from pg_stat_activity where application_name='pwd-race-second' and cardinality(pg_blocking_pids(pid))>0") == 1 ]]; then blocked=1; break; fi
+            sleep .1
+          done
+          wait "$first"
+          if wait "$second"; then echo "Duplicate request accepted"; exit 1; fi
+          [[ "$blocked" == 1 ]]
+          grep -q 'Recovery request limit reached' /tmp/pwd-second.log
+          [[ $(q "select count(*) from public.password_reset_requests where target_id='$g'") == 1 ]]
+          echo "Concurrent password recovery regression passed"
+
+      - name: Self-service recovery quota regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/self_service_recovery_limits.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          set local role service_role;
+          do $qa$
+          begin
+           for i in 1..100 loop
+           if not public.admit_self_service_recovery(lpad(i::text,64,'a'),lpad(i::text,64,'b')) then raise exception 'Early global denial %',i; end if;
+           end loop;
+           if public.admit_self_service_recovery(repeat('c',64),repeat('d',64)) then raise exception 'Global bypass'; end if;
+           if (select count(*) from public.self_service_recovery_limits)<>201 then raise exception 'Unexpected storage count'; end if;
+           update public.self_service_recovery_limits set window_start=clock_timestamp()-interval '61 minutes';
+           if not public.admit_self_service_recovery(repeat('c',64),repeat('d',64)) then raise exception 'Global expiry failed'; end if;
+           if (select count(*) from public.self_service_recovery_limits)<>3 then raise exception 'Cleanup failed'; end if;
+           if public.admit_self_service_recovery(repeat('c',64),repeat('e',64)) then raise exception 'Email cooldown bypass'; end if;
+           update public.self_service_recovery_limits set window_start=clock_timestamp()-interval '6 minutes' where scope='email';
+           if not public.admit_self_service_recovery(repeat('c',64),repeat('e',64)) then raise exception 'Email expiry failed'; end if;
+           for i in 1..4 loop
+           if not public.admit_self_service_recovery(lpad(i::text,64,'f'),repeat('e',64)) then raise exception 'Early IP denial'; end if;
+           end loop;
+           if public.admit_self_service_recovery(repeat('1',64),repeat('e',64)) then raise exception 'IP bypass'; end if;
+           update public.self_service_recovery_limits set window_start=clock_timestamp()-interval '16 minutes' where scope='ip';
+           if not public.admit_self_service_recovery(repeat('1',64),repeat('e',64)) then raise exception 'IP expiry failed'; end if;
+          end $qa$;
+          reset role;
+          rollback;
+          SQL
+
+      - name: Concurrent self-service recovery admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          race(){
+            local first_call="$1" second_call="$2" first second blocked=0
+            PGAPPNAME=self-recovery-first psql -X -qAt -v ON_ERROR_STOP=1 -c "begin; set local role service_role; $first_call; select pg_sleep(5); commit" >/tmp/self-first.log 2>&1 &
+            first=$!
+            for i in {1..40}; do
+              [[ $(q "select count(*) from pg_stat_activity where application_name='self-recovery-first' and wait_event='PgSleep'") == 1 ]] && break
+              sleep .1
+            done
+            [[ $(q "select count(*) from pg_stat_activity where application_name='self-recovery-first' and wait_event='PgSleep'") == 1 ]]
+            PGAPPNAME=self-recovery-second psql -X -qAt -v ON_ERROR_STOP=1 -c "begin; set local role service_role; $second_call; commit" >/tmp/self-second.log 2>&1 &
+            second=$!
+            for i in {1..30}; do
+              if [[ $(q "select count(*) from pg_stat_activity where application_name='self-recovery-second' and cardinality(pg_blocking_pids(pid))>0") == 1 ]]; then blocked=1; break; fi
+              sleep .1
+            done
+            wait "$first"
+            wait "$second"
+            [[ "$blocked" == 1 ]]
+            grep -qx t /tmp/self-first.log
+            grep -qx f /tmp/self-second.log
+          }
+          q "truncate public.self_service_recovery_limits"
+          race "select public.admit_self_service_recovery(repeat('a',64),repeat('b',64))" "select public.admit_self_service_recovery(repeat('a',64),repeat('c',64))"
+          [[ $(q "select attempts from public.self_service_recovery_limits where scope='global'") == 1 ]]
+          q "truncate public.self_service_recovery_limits"
+          q "insert into public.self_service_recovery_limits values('ip',repeat('b',64),clock_timestamp(),4)"
+          race "select public.admit_self_service_recovery(repeat('a',64),repeat('b',64))" "select public.admit_self_service_recovery(repeat('c',64),repeat('b',64))"
+          [[ $(q "select attempts from public.self_service_recovery_limits where scope='ip'") == 5 ]]
+          q "truncate public.self_service_recovery_limits"
+          q "insert into public.self_service_recovery_limits values('global',repeat('0',64),clock_timestamp(),99)"
+          race "select public.admit_self_service_recovery(repeat('a',64),repeat('b',64))" "select public.admit_self_service_recovery(repeat('c',64),repeat('d',64))"
+          [[ $(q "select attempts from public.self_service_recovery_limits where scope='global'") == 100 ]]
+          echo "Three concurrent self-service recovery scenarios passed"
+
+      - name: Reason-aware handover regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208130000_ice_reason_aware_handover.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; w uuid; s uuid; l uuid; u uuid:=gen_random_uuid(); h text; r jsonb; reason text; msg text:='Please explain your services.'; expected text;
+          begin
+           insert into public.businesses(name) values('Reason-aware QA') returning id into b;
+           insert into auth.users(id,email,email_confirmed_at) values(u,'reason-aware@example.invalid',now());
+           insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
+           foreach reason in array array['token_limit','human_review','no_progress','model_failure','usage_overrun','turn_limit'] loop
+            msg:=case when reason='human_review' then 'Please connect me with a human.' else 'Please explain your services.' end;
+            h:=encode(extensions.digest(convert_to(reason,'UTF8'),'sha256'),'hex');
+            insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email',reason||'@example.invalid',true,now()) returning id into s;
+            l:=(public.reserve_guarded_conversation_turn(w,h,'reason-test-001',msg)->>'id')::uuid;
+            if reason='token_limit' then
+             update public.website_chat_sessions set ice_accounted_tokens=6900 where id=s;
+             if public.reserve_ice_model_attempt(l,500)->>'reason' is distinct from reason then raise exception 'Expected token denial'; end if;
+             expected:='AI assistance has reached its session limit.';
+            elsif reason='human_review' then
+             if public.authorize_ice_handover(l)->>'reason' is distinct from reason then raise exception 'Expected explicit handover'; end if;
+             expected:='I have recorded your request for human follow-up.';
+            elsif reason='turn_limit' then
+             update public.website_chat_sessions set ice_attempts=15 where id=s;
+             if public.reserve_ice_model_attempt(l,500)->>'reason' is distinct from reason then raise exception 'Expected turn denial'; end if;
+             expected:='AI assistance has reached its session limit.';
+            else
+             if public.reserve_ice_model_attempt(l,500)->>'allow' is distinct from 'true' then raise exception 'Expected model admission'; end if;
+             if reason='no_progress' then update public.website_chat_sessions set ice_unproductive=2 where id=s; end if;
+             if reason='model_failure' then update public.website_chat_sessions set ice_failures=1 where id=s; end if;
+             expected:='I am unable to continue assisting automatically.';
+            end if;
+            if reason in ('no_progress','model_failure','usage_overrun') then
+             r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,case when reason='usage_overrun' then 501 else 100 end,20,10,'qa',false,false,reason='model_failure',null);
+            else
+             r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,null,null,null,null,false,false,false,reason);
+            end if;
+            if r->>'iceStatus' is distinct from 'human_follow_up' or r->>'iceReason' is distinct from reason or not coalesce((r->>'reply') like expected||'%',false) then raise exception 'Wrong handover result: %',r; end if;
+            if (select m.message from public.messages m join public.conversation_turns t on t.outbound_message_id=m.id where t.lease_id=l) is distinct from r->>'reply' then raise exception 'Persisted reply mismatch'; end if;
+            if (select count(*) from public.human_follow_ups where lead_id=(r->>'leadId')::uuid and assigned_to=u and status='open')<>1 then raise exception 'Owner assignment missing'; end if;
+            if public.reserve_guarded_conversation_turn(w,h,'reason-test-001',msg)->'result' is distinct from r then raise exception 'Replay mismatch'; end if;
+            if reason in ('token_limit','human_review','no_progress','model_failure','usage_overrun','turn_limit') then
+             update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+             l:=(public.reserve_guarded_conversation_turn(w,h,'reason-test-002',msg)->>'id')::uuid;
+             r:=public.reserve_ice_model_attempt(l,500);
+             if r->>'allow' is distinct from 'false' then raise exception 'Suspended session admitted'; end if;
+             r:=public.complete_guarded_ice_turn(l,msg,'QA',null,null,null,null,null,null,false,false,false,r->>'reason');
+             if not coalesce((r->>'reply') like 'Your conversation is awaiting human review.%',false) then raise exception 'Pending follow-up wording mismatch: %',r; end if;
+             if (select count(*) from public.human_follow_ups where lead_id=(r->>'leadId')::uuid)<>1 then raise exception 'Duplicate follow-up'; end if;
+            end if;
+           end loop;
+          end $qa$;
+          rollback;
+          SQL
+
+      - name: Advisory sales decision persistence regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/drafts/part9_release_candidate.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          -- Mirror hosted service_role table privileges only in the disposable CI transaction.
+          grant select, insert, update, delete on all tables in schema public to service_role;
+          grant usage on schema extensions to service_role;
+          grant usage, select on all sequences in schema public to service_role;
+          do $permissions$ begin if not has_table_privilege('service_role','public.website_chat_sessions','SELECT') or not has_table_privilege('service_role','public.website_chat_sessions','UPDATE') then raise exception 'CI service role grants missing'; end if; end $permissions$;
+          do $qa$
+          declare b uuid; w uuid; s uuid; foreign_b uuid; foreign_w uuid; foreign_s uuid; l uuid; u uuid:=gen_random_uuid(); h text:=repeat('e',64); r jsonb; replay jsonb; msg text:='Please explain your services.';
+          begin
+           if has_function_privilege('anon','public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text)','execute') or has_function_privilege('authenticated','public.complete_guarded_ice_turn_with_sales_decision(uuid,text,text,text,text,integer,integer,integer,text,boolean,boolean,boolean,text,text,text)','execute') then raise exception 'Client access'; end if;
+           insert into public.businesses(name) values('Sales decision QA') returning id into b;
+           insert into auth.users(id,email,email_confirmed_at) values(u,'sales-decision@example.invalid',now());
+           insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
+           insert into public.website_chat_widgets(business_id,enabled) values(b,true) returning id into w;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(w,b,h,now()+interval '10 minutes','email','sales-decision@example.invalid',true,now()) returning id into s;
+           insert into public.businesses(name) values('Foreign sales QA') returning id into foreign_b;
+           insert into public.website_chat_widgets(business_id,enabled) values(foreign_b,true) returning id into foreign_w;
+           insert into public.website_chat_sessions(widget_id,business_id,token_hash,expires_at,preferred_contact_method,contact_detail,contact_consent,contact_consented_at) values(foreign_w,foreign_b,repeat('f',64),now()+interval '10 minutes','email','foreign-sales@example.invalid',true,now()) returning id into foreign_s;
+           perform set_config('qa.sales.business',b::text,true);
+           perform set_config('qa.sales.foreign_business',foreign_b::text,true);
+           perform set_config('qa.sales.owner',u::text,true);
+           perform set_config('qa.sales.foreign_w',foreign_w::text,true);
+           perform set_config('qa.sales.foreign_s',foreign_s::text,true);
+           perform set_config('qa.sales.w',w::text,true); perform set_config('qa.sales.s',s::text,true);
+          end $qa$;
+          set local role service_role;
+          do $qa$
+          declare w uuid:=current_setting('qa.sales.w')::uuid; s uuid:=current_setting('qa.sales.s')::uuid; l uuid; h text:=repeat('e',64); r jsonb; replay jsonb; foreign_w uuid:=current_setting('qa.sales.foreign_w')::uuid; foreign_s uuid:=current_setting('qa.sales.foreign_s')::uuid; before_local jsonb; before_foreign jsonb; before_turns bigint; msg text:='Please explain your services.';
+          begin
+           l:=(public.reserve_guarded_conversation_turn(w,h,'sales-test-001',msg)->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,500)->>'allow' is distinct from 'true' then raise exception 'Admission failed'; end if;
+           r:=public.complete_guarded_ice_turn_with_sales_decision(l,msg,'QA',null,null,100,20,10,'qa',false,true,false,null,'answer_inquiry','customer_question');
+           if r#>>'{salesDecision,action}' is distinct from 'answer_inquiry' then raise exception 'Decision missing: %',r; end if;
+           if (select result from public.conversation_turns where lease_id=l) is distinct from r then raise exception 'Persistence mismatch'; end if;
+           replay:=public.complete_guarded_ice_turn_with_sales_decision(l,msg,'QA',null,null,100,20,10,'qa',false,true,false,null,'recommend_solution','recommendation_requested');
+           if replay is distinct from r then raise exception 'Replay changed'; end if;
+           if public.reserve_guarded_conversation_turn(w,h,'sales-test-001',msg)->'result' is distinct from r then raise exception 'Reservation replay mismatch'; end if;
+           if r#>>'{customerReadiness,readiness}' is distinct from 'undetermined' then raise exception 'Inquiry incorrectly marked ready'; end if;
+           update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'sales-ready-001','My budget is PHP 50000 and timeline is three months.')->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,500)->>'allow' is distinct from 'true' then raise exception 'Constraint admission failed'; end if;
+           r:=public.complete_guarded_ice_turn_with_sales_decision(l,'My budget is PHP 50000 and timeline is three months.','QA','PHP 50000','three months',100,20,10,'qa',false,true,false,null,'review_requirements','constraints_recorded');
+           if r#>>'{customerReadiness,qualification}' is distinct from 'constraints_recorded' or r#>>'{customerReadiness,readiness}' is distinct from 'undetermined' then raise exception 'Constraint classification mismatch: %',r; end if;
+           update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'sales-ready-002','I am ready to proceed.')->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,500)->>'allow' is distinct from 'true' then raise exception 'Interest admission failed'; end if;
+           r:=public.complete_guarded_ice_turn_with_sales_decision(l,'I am ready to proceed.','QA',null,null,100,20,10,'qa',false,true,false,null,'discover_requirements','intent_unmapped');
+           if r#>>'{customerReadiness,readiness}' is distinct from 'expressed_interest' then raise exception 'Interest missing: %',r; end if;
+           if public.reserve_guarded_conversation_turn(w,h,'sales-ready-002','I am ready to proceed.')->'result' is distinct from r then raise exception 'Readiness replay mismatch'; end if;
+           update public.website_chat_sessions set last_message_at=now()-interval '2 seconds',ice_accounted_tokens=6900 where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'sales-test-002',msg)->>'id')::uuid;
+           if public.reserve_ice_model_attempt(l,500)->>'reason' is distinct from 'token_limit' then raise exception 'Expected denial'; end if;
+           r:=public.complete_guarded_ice_turn_with_sales_decision(l,msg,'QA',null,null,null,null,null,null,false,false,false,'token_limit','recommend_solution','recommendation_requested');
+           if r#>>'{salesDecision,action}' is distinct from 'human_review' or r#>>'{salesDecision,reason}' is distinct from 'persisted_handover' then raise exception 'Database override missing: %',r; end if;
+           if r#>>'{customerReadiness,readiness}' is distinct from 'undetermined' or r#>>'{customerReadiness,reason}' is distinct from 'turn_not_eligible' then raise exception 'Escalation readiness mismatch'; end if;
+           if (select result from public.conversation_turns where lease_id=l) is distinct from r then raise exception 'Escalation persistence mismatch'; end if;
+           -- A different widget cannot reserve this tenant's session token.
+           begin
+            perform public.reserve_guarded_conversation_turn(gen_random_uuid(),h,'sales-test-003',msg);
+            raise exception 'Foreign widget accepted';
+           exception when insufficient_privilege then null; end;
+           -- Valid widgets and tokens from different tenants must not be interchangeable.
+           select to_jsonb(x) into before_local from public.website_chat_sessions x where id=s;
+           select to_jsonb(x) into before_foreign from public.website_chat_sessions x where id=foreign_s;
+           select count(*) into before_turns from public.conversation_turns where session_id in (s,foreign_s);
+           begin
+            perform public.reserve_guarded_conversation_turn(foreign_w,h,'sales-test-001',msg);
+            raise exception 'Valid foreign widget accepted local token';
+           exception when insufficient_privilege then null; end;
+           begin
+            perform public.reserve_guarded_conversation_turn(w,repeat('f',64),'sales-test-006',msg);
+            raise exception 'Local widget accepted foreign token';
+           exception when insufficient_privilege then null; end;
+           if (select to_jsonb(x) from public.website_chat_sessions x where id=s) is distinct from before_local or
+              (select to_jsonb(x) from public.website_chat_sessions x where id=foreign_s) is distinct from before_foreign or
+              (select count(*) from public.conversation_turns where session_id in (s,foreign_s))<>before_turns then
+            raise exception 'Cross-tenant reservation mutated state';
+           end if;
+           -- Reserve while pending, then close before model admission.
+           update public.website_chat_sessions set last_message_at=now()-interval '2 seconds' where id=s;
+           l:=(public.reserve_guarded_conversation_turn(w,h,'sales-test-004',msg)->>'id')::uuid;
+           update public.website_chat_sessions set ice_status='completed' where id=s;
+           if public.reserve_ice_model_attempt(l,500)->>'reason' is distinct from 'completed' then raise exception 'Expected closed denial'; end if;
+           r:=public.complete_guarded_ice_turn_with_sales_decision(l,msg,'QA',null,null,null,null,null,null,false,false,false,'completed','recommend_solution','recommendation_requested');
+           if r ? 'salesDecision' or exists(select 1 from public.conversation_turns where lease_id=l and (outbound_message_id is not null or status='completed')) then raise exception 'Closed turn persisted decision'; end if;
+           -- Fresh reservation after closure must be rejected.
+           begin
+            perform public.reserve_guarded_conversation_turn(w,h,'sales-test-005',msg);
+            raise exception 'Closed reservation unexpectedly accepted';
+           exception when others then
+            if sqlerrm is distinct from 'Conversation closed' then raise; end if;
+           end;
+          end $qa$;
+          reset role;
+          do $monitor$
+          declare b uuid:=current_setting('qa.sales.business')::uuid; u uuid; member_role text;
+          begin
+           if has_function_privilege('anon','public.list_sales_decision_monitoring(uuid)','execute') then raise exception 'Anonymous monitoring access'; end if;
+           foreach member_role in array array['admin','agent','viewer','outsider'] loop
+            u:=gen_random_uuid();
+            insert into auth.users(id,email,email_confirmed_at) values(u,member_role||'-sales-monitor@example.invalid',now());
+            if member_role<>'outsider' then insert into public.business_memberships(business_id,user_id,role) values(b,u,member_role); end if;
+            perform set_config('qa.sales.'||member_role,u::text,true);
+           end loop;
+          end $monitor$;
+          set local role authenticated;
+          do $monitor$
+          declare b uuid:=current_setting('qa.sales.business')::uuid; foreign_b uuid:=current_setting('qa.sales.foreign_business')::uuid; member_role text; rows_found integer;
+          begin
+           foreach member_role in array array['owner','admin','agent','viewer','outsider'] loop
+            perform set_config('request.jwt.claim.sub',current_setting('qa.sales.'||member_role),true);
+            if member_role in ('owner','admin') then
+             select count(*) into rows_found from public.list_sales_decision_monitoring(b);
+             if rows_found<>1 then raise exception 'Expected one monitored session for %: %',member_role,rows_found; end if;
+             if exists(select 1 from public.list_sales_decision_monitoring(b) where session_id<>current_setting('qa.sales.s')::uuid or sales_action is null or readiness is null) then raise exception 'Incorrect monitoring projection'; end if;
+            else
+             begin
+              perform public.list_sales_decision_monitoring(b);
+              raise exception 'Unauthorized monitoring accepted: %',member_role;
+             exception when insufficient_privilege then if sqlerrm<>'Access denied' then raise; end if; end;
+            end if;
+            begin
+             perform public.list_sales_decision_monitoring(foreign_b);
+             raise exception 'Foreign monitoring accepted: %',member_role;
+            exception when insufficient_privilege then if sqlerrm<>'Access denied' then raise; end if; end;
+           end loop;
+          end $monitor$;
+          rollback;
+          SQL
+
+      - name: Sales outcome migration regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Match Supabase authenticated access to auth.uid() in disposable CI only.
+          psql -v ON_ERROR_STOP=1 -c 'grant usage on schema auth to authenticated; grant execute on function auth.uid() to authenticated;'
+          psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/migrations/20261210111203_part10_sales_outcome_tracking.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; other_b uuid; l uuid; other_l uuid; u uuid; r text;
+          begin
+           insert into public.businesses(name) values('Outcome QA') returning id into b;
+           insert into public.businesses(name) values('Foreign outcome QA') returning id into other_b;
+           insert into public.leads(business_id,name) values(b,'Outcome QA') returning id into l;
+           insert into public.leads(business_id,name) values(other_b,'Foreign outcome QA') returning id into other_l;
+           perform set_config('qa.outcome.b',b::text,true);
+           perform set_config('qa.outcome.l',l::text,true);
+           perform set_config('qa.outcome.other_l',other_l::text,true);
+           perform set_config('qa.outcome.other_b',other_b::text,true);
+           u:=gen_random_uuid();
+           insert into auth.users(id,email,email_confirmed_at) values(u,'foreign-owner-outcome@example.invalid',now());
+           insert into public.business_memberships(business_id,user_id,role) values(other_b,u,'owner');
+           perform set_config('qa.outcome.foreign_owner',u::text,true);
+           foreach r in array array['owner','admin','agent','viewer','outsider'] loop
+            u:=gen_random_uuid();
+            insert into auth.users(id,email,email_confirmed_at) values(u,r||'-outcome@example.invalid',now());
+            if r<>'outsider' then insert into public.business_memberships(business_id,user_id,role) values(b,u,r); end if;
+            perform set_config('qa.outcome.'||r,u::text,true);
+           end loop;
+           if has_table_privilege('anon','public.sales_outcome_events','SELECT') or has_any_column_privilege('anon','public.sales_outcome_events','INSERT') or has_table_privilege('authenticated','public.sales_outcome_events','UPDATE') or has_table_privilege('authenticated','public.sales_outcome_events','DELETE') or has_column_privilege('authenticated','public.sales_outcome_events','recorded_by','INSERT') or has_column_privilege('authenticated','public.sales_outcome_events','created_at','INSERT') then raise exception 'Unexpected grants'; end if;
+          end $qa$;
+          set local role authenticated;
+          do $qa$
+          declare b uuid:=current_setting('qa.outcome.b')::uuid; l uuid:=current_setting('qa.outcome.l')::uuid; other_l uuid:=current_setting('qa.outcome.other_l')::uuid; r text; e uuid:=gen_random_uuid();
+          begin
+           perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.owner'),true);
+           insert into public.sales_outcome_events(id,business_id,lead_id,outcome,evidence) values(e,b,l,'won','Signed agreement');
+           begin
+            insert into public.sales_outcome_events(id,business_id,lead_id,outcome,evidence) values(e,b,l,'won','Signed agreement');
+            raise exception 'Duplicate accepted';
+           exception when unique_violation then null; end;
+           begin
+            insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,other_l,'won','Foreign lead');
+            raise exception 'Foreign lead accepted';
+           exception when insufficient_privilege then null; end;
+           begin
+            insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,l,'won',' ');
+            raise exception 'Blank evidence accepted';
+           exception when check_violation then null; end;
+           perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.admin'),true);
+           insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,l,'pending','Correction pending review');
+           if (select count(*) from public.sales_outcome_events where business_id=b)<>2 then raise exception 'History missing'; end if;
+           perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.owner'),true);
+           if (public.record_sales_outcome(e,b,l,'won','Signed agreement')).id is distinct from e then raise exception 'Replay mismatch'; end if;
+           begin
+            perform public.record_sales_outcome(e,b,l,'lost','Conflicting evidence');
+            raise exception 'Conflicting replay accepted';
+           exception when unique_violation then null; end;
+           if (select count(*) from public.sales_outcome_events where business_id=b)<>2 then raise exception 'Replay mutated history'; end if;
+           -- Latest outcome is pending; historical won must not inflate conversions.
+           if public.sales_outcome_metrics(b) is distinct from '{"total":1,"won":0,"lost":0,"pending":1,"unrecorded":0,"win_rate":null,"conversion_rate":0}'::jsonb then
+            raise exception 'Incorrect latest outcome metrics: %',public.sales_outcome_metrics(b);
+           end if;
+           if has_function_privilege('service_role','public.sales_outcome_metrics(uuid)','execute') or has_function_privilege('anon','public.sales_outcome_metrics(uuid)','execute') then raise exception 'Unauthorized analytics grant'; end if;
+           begin
+            perform public.sales_outcome_metrics(current_setting('qa.outcome.other_b')::uuid);
+            raise exception 'Foreign analytics accepted';
+           exception when insufficient_privilege then null; end;
+
+           perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.foreign_owner'),true);
+           if exists(select 1 from public.sales_outcome_events where business_id=b) then raise exception 'Foreign owner read accepted'; end if;
+           begin
+            perform public.record_sales_outcome(gen_random_uuid(),b,l,'won','Foreign owner');
+            raise exception 'Foreign owner write accepted';
+           exception when insufficient_privilege then null; end;
+           perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.owner'),true);
+           if has_function_privilege('service_role','public.record_sales_outcome(uuid,uuid,uuid,text,text)','execute') or has_any_column_privilege('service_role','public.sales_outcome_events','INSERT') then raise exception 'AI service role access'; end if;
+
+           foreach r in array array['agent','viewer','outsider'] loop
+            perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.'||r),true);
+            if exists(select 1 from public.sales_outcome_events where business_id=b) then raise exception 'Unauthorized read'; end if;
+            begin
+             perform public.sales_outcome_metrics(b);
+             raise exception 'Unauthorized analytics accepted';
+            exception when insufficient_privilege then null; end;
+            begin
+             insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,l,'lost','Unauthorized');
+             raise exception 'Unauthorized insert';
+            exception when insufficient_privilege then null; end;
+           end loop;
+          end $qa$;
+          rollback;
+          SQL
+
+      - name: Full population sales analytics regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; u uuid:=gen_random_uuid(); l uuid; l2 uuid;
+          begin
+           insert into public.businesses(name) values('Analytics population QA') returning id into b;
+           insert into auth.users(id,email,email_confirmed_at) values(u,'analytics-population@example.invalid',now());
+           insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
+           perform set_config('qa.analytics.b',b::text,true);
+           perform set_config('qa.analytics.u',u::text,true);
+          end $qa$;
+          set local role authenticated;
+          select set_config('request.jwt.claim.sub',current_setting('qa.analytics.u'),true);
+          do $qa$ begin
+           if public.sales_outcome_metrics(current_setting('qa.analytics.b')::uuid) is distinct from '{"total":0,"won":0,"lost":0,"pending":0,"unrecorded":0,"win_rate":null,"conversion_rate":null}'::jsonb then raise exception 'Empty workspace metrics incorrect'; end if;
+          end $qa$;
+          reset role;
+          do $qa$
+          declare b uuid:=current_setting('qa.analytics.b')::uuid; u uuid:=current_setting('qa.analytics.u')::uuid; l uuid; l2 uuid; foreign_b uuid;
+          begin
+           insert into public.leads(business_id,name) values(b,'Historical won') returning id into l;
+           insert into public.leads(business_id,name) values(b,'Repeated pending') returning id into l2;
+           insert into public.leads(business_id,name) values(b,'Unrecorded');
+           insert into public.sales_outcome_events(business_id,lead_id,recorded_by,outcome,evidence,created_at) values(b,l,u,'won','Agreement',now()-interval '2 days');
+           insert into public.sales_outcome_events(business_id,lead_id,recorded_by,outcome,evidence,created_at)
+           select b,l2,u,'pending','Pending review',now()-interval '1 day'+g*interval '1 second' from generate_series(1,105) g;
+           insert into public.businesses(name) values('Foreign analytics QA') returning id into foreign_b;
+           begin
+            update public.leads set business_id=foreign_b where id=l;
+            raise exception 'Tenant reassignment accepted';
+           exception when foreign_key_violation then null; end;
+          end $qa$;
+          set local role authenticated;
+          do $qa$
+          declare m jsonb;
+          begin
+           m:=public.sales_outcome_metrics(current_setting('qa.analytics.b')::uuid);
+           if m is distinct from '{"total":3,"won":1,"lost":0,"pending":1,"unrecorded":1,"win_rate":100,"conversion_rate":33.33}'::jsonb then raise exception 'Full population metrics incorrect: %',m; end if;
+          end $qa$;
+          rollback;
+          SQL
+
+      - name: Concurrent sales outcome replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r B L U E < <(psql -At -F ' ' -v ON_ERROR_STOP=1 <<'SQL'
+          with b as (insert into public.businesses(name) values('Concurrent outcome QA') returning id),
+          u as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'concurrent-outcome@example.invalid',now()) returning id),
+          l as (insert into public.leads(business_id,name) select id,'Concurrent QA' from b returning id),
+          m as (insert into public.business_memberships(business_id,user_id,role) select b.id,u.id,'owner' from b,u returning business_id)
+          select b.id,l.id,u.id,gen_random_uuid() from b,l,u,m;
+          SQL
+          )
+          record() {
+            psql -At -v ON_ERROR_STOP=1 <<SQL
+          begin;
+          set local role authenticated;
+          set local request.jwt.claim.sub = '$U';
+          select (public.record_sales_outcome('$E','$B','$L','won','Concurrent retry')).id;
+          commit;
+          SQL
+          }
+          record > /tmp/outcome-a & A=$!
+          record > /tmp/outcome-b & C=$!
+          wait "$A"
+          wait "$C"
+          grep -Fx "$E" /tmp/outcome-a
+          grep -Fx "$E" /tmp/outcome-b
+          test "$(psql -At -v ON_ERROR_STOP=1 -c "select count(*) from public.sales_outcome_events where business_id='$B' and lead_id='$L'")" = 1
+          # Distinct outcomes must both survive; latest means insertion timestamp, UUID tie-break.
+          E2=$(psql -At -c 'select gen_random_uuid()')
+          E3=$(psql -At -c 'select gen_random_uuid()')
+          distinct_record() {
+            psql -At -v ON_ERROR_STOP=1 <<SQL
+          begin;
+          set local role authenticated;
+          set local request.jwt.claim.sub = '$U';
+          select (public.record_sales_outcome('$1','$B','$L','$2','Distinct concurrent outcome')).id;
+          commit;
+          SQL
+          }
+          distinct_record "$E2" lost > /tmp/outcome-c & A=$!
+          distinct_record "$E3" pending > /tmp/outcome-d & C=$!
+          wait "$A"
+          wait "$C"
+          grep -Fx "$E2" /tmp/outcome-c
+          grep -Fx "$E3" /tmp/outcome-d
+          test "$(psql -At -v ON_ERROR_STOP=1 -c "select count(*) from public.sales_outcome_events where business_id='$B' and lead_id='$L'")" = 3
+          EXPECTED=$(psql -At -v ON_ERROR_STOP=1 -c "select outcome from public.sales_outcome_events where business_id='$B' and lead_id='$L' order by created_at desc,id desc limit 1")
+          ACTUAL=$(psql -At -v ON_ERROR_STOP=1 <<SQL
+          set role authenticated;
+          set request.jwt.claim.sub = '$U';
+          select case when (m->>'lost')::int=1 then 'lost' when (m->>'pending')::int=1 then 'pending' else 'unexpected' end from (select public.sales_outcome_metrics('$B') m) q;
+          SQL
+          )
+          test "$(printf '%s\n' "$ACTUAL" | tail -1)" = "$EXPECTED"
