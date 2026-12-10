@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
   if (auth.error) return auth.error
   const { data: messages, error } = await auth.supabase!.from('messages')
     .select('id,direction,message,created_at').eq('business_id',businessId).eq('lead_id',leadId)
-    .order('created_at',{ascending:true}).order('id',{ascending:true}).limit(200)
+    .order('created_at',{ascending:true}).order('direction',{ascending:true}).order('id',{ascending:true}).limit(200)
   if (error) return NextResponse.json({ error: 'Conversation history unavailable' }, { status: 503 })
   const { data: assessment } = await auth.supabase!.from('qualification_assessments')
     .select('completeness_score,missing_fields,next_action,qualification_decision')
