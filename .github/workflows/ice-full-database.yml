@@ -759,3 +759,32 @@ jobs:
           end $qa$;
           rollback;
           SQL
+
+      - name: Concurrent sales outcome replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r B L U E < <(psql -At -F ' ' -v ON_ERROR_STOP=1 <<'SQL'
+          with b as (insert into public.businesses(name) values('Concurrent outcome QA') returning id),
+          u as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'concurrent-outcome@example.invalid',now()) returning id),
+          l as (insert into public.leads(business_id,name) select id,'Concurrent QA' from b returning id),
+          m as (insert into public.business_memberships(business_id,user_id,role) select b.id,u.id,'owner' from b,u returning business_id)
+          select b.id,l.id,u.id,gen_random_uuid() from b,l,u,m;
+          SQL
+          )
+          record() {
+            psql -At -v ON_ERROR_STOP=1 <<SQL
+          begin;
+          set local role authenticated;
+          set local request.jwt.claim.sub = '$U';
+          select (public.record_sales_outcome('$E','$B','$L','won','Concurrent retry')).id;
+          commit;
+          SQL
+          }
+          record > /tmp/outcome-a & A=$!
+          record > /tmp/outcome-b & C=$!
+          wait "$A"
+          wait "$C"
+          grep -Fx "$E" /tmp/outcome-a
+          grep -Fx "$E" /tmp/outcome-b
+          test "$(psql -At -v ON_ERROR_STOP=1 -c "select count(*) from public.sales_outcome_events where business_id='$B' and lead_id='$L'")" = 1
