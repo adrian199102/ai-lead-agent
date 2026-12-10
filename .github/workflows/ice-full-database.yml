@@ -776,6 +776,52 @@ jobs:
           rollback;
           SQL
 
+      - name: Full population sales analytics regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; u uuid:=gen_random_uuid(); l uuid; l2 uuid;
+          begin
+           insert into public.businesses(name) values('Analytics population QA') returning id into b;
+           insert into auth.users(id,email,email_confirmed_at) values(u,'analytics-population@example.invalid',now());
+           insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
+           perform set_config('qa.analytics.b',b::text,true);
+           perform set_config('qa.analytics.u',u::text,true);
+          end $qa$;
+          set local role authenticated;
+          select set_config('request.jwt.claim.sub',current_setting('qa.analytics.u'),true);
+          do $qa$ begin
+           if public.sales_outcome_metrics(current_setting('qa.analytics.b')::uuid) is distinct from '{"total":0,"won":0,"lost":0,"pending":0,"unrecorded":0,"win_rate":null,"conversion_rate":null}'::jsonb then raise exception 'Empty workspace metrics incorrect'; end if;
+          end $qa$;
+          reset role;
+          do $qa$
+          declare b uuid:=current_setting('qa.analytics.b')::uuid; u uuid:=current_setting('qa.analytics.u')::uuid; l uuid; l2 uuid; foreign_b uuid;
+          begin
+           insert into public.leads(business_id,name) values(b,'Historical won') returning id into l;
+           insert into public.leads(business_id,name) values(b,'Repeated pending') returning id into l2;
+           insert into public.leads(business_id,name) values(b,'Unrecorded');
+           insert into public.sales_outcome_events(business_id,lead_id,recorded_by,outcome,evidence,created_at) values(b,l,u,'won','Agreement',now()-interval '2 days');
+           insert into public.sales_outcome_events(business_id,lead_id,recorded_by,outcome,evidence,created_at)
+           select b,l2,u,'pending','Pending review',now()-interval '1 day'+g*interval '1 second' from generate_series(1,105) g;
+           insert into public.businesses(name) values('Foreign analytics QA') returning id into foreign_b;
+           begin
+            update public.leads set business_id=foreign_b where id=l;
+            raise exception 'Tenant reassignment accepted';
+           exception when foreign_key_violation then null; end;
+          end $qa$;
+          set local role authenticated;
+          do $qa$
+          declare m jsonb;
+          begin
+           m:=public.sales_outcome_metrics(current_setting('qa.analytics.b')::uuid);
+           if m is distinct from '{"total":3,"won":1,"lost":0,"pending":1,"unrecorded":1,"win_rate":100,"conversion_rate":33.33}'::jsonb then raise exception 'Full population metrics incorrect: %',m; end if;
+          end $qa$;
+          rollback;
+          SQL
+
       - name: Concurrent sales outcome replay
         shell: bash
         run: |
