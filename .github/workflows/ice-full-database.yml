@@ -741,6 +741,16 @@ jobs:
             raise exception 'Conflicting replay accepted';
            exception when unique_violation then null; end;
            if (select count(*) from public.sales_outcome_events where business_id=b)<>2 then raise exception 'Replay mutated history'; end if;
+           -- Latest outcome is pending; historical won must not inflate conversions.
+           if public.sales_outcome_metrics(b) is distinct from '{"total":1,"won":0,"lost":0,"pending":1,"unrecorded":0,"win_rate":null,"conversion_rate":0}'::jsonb then
+            raise exception 'Incorrect latest outcome metrics: %',public.sales_outcome_metrics(b);
+           end if;
+           if has_function_privilege('service_role','public.sales_outcome_metrics(uuid)','execute') or has_function_privilege('anon','public.sales_outcome_metrics(uuid)','execute') then raise exception 'Unauthorized analytics grant'; end if;
+           begin
+            perform public.sales_outcome_metrics(current_setting('qa.outcome.other_b')::uuid);
+            raise exception 'Foreign analytics accepted';
+           exception when insufficient_privilege then null; end;
+
            perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.foreign_owner'),true);
            if exists(select 1 from public.sales_outcome_events where business_id=b) then raise exception 'Foreign owner read accepted'; end if;
            begin
@@ -753,6 +763,10 @@ jobs:
            foreach r in array array['agent','viewer','outsider'] loop
             perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.'||r),true);
             if exists(select 1 from public.sales_outcome_events where business_id=b) then raise exception 'Unauthorized read'; end if;
+            begin
+             perform public.sales_outcome_metrics(b);
+             raise exception 'Unauthorized analytics accepted';
+            exception when insufficient_privilege then null; end;
             begin
              insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,l,'lost','Unauthorized');
              raise exception 'Unauthorized insert';
