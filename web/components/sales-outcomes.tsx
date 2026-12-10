@@ -40,7 +40,7 @@ export function SalesOutcomes({businessId,leads,events,loadError}:{businessId:st
  <button disabled={busy||!lead||!evidence.trim()||!confirmed} className="rounded bg-indigo-600 px-4 py-2 text-white disabled:opacity-50">{busy?'Recording…':'Record outcome'}</button>
  </fieldset></form>
  {notice&&<p role="status" className="mt-2 text-green-700">{notice}</p>}{error&&<p role="alert" className="mt-2 text-red-700">{error} Retry unchanged details to reuse the event ID.</p>}
- <h3 className="mt-6 font-semibold">Recent outcome history (latest 100 events)</h3>
+ <h3 className="mt-6 font-semibold">Recent outcome history (latest 100 events, newest insertion first)</h3>
  {!events.length?<p className="text-sm text-slate-500">No recorded outcomes.</p>:<div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Lead','Outcome','Evidence','Recorded (UTC)'].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead><tbody>{events.map(e=><tr key={e.id} className="border-t"><td className="p-2">{leads.find(l=>l.id===e.lead_id)?.name||e.lead_id}</td><td className="p-2">{e.outcome}</td><td className="p-2 whitespace-pre-wrap break-words">{e.evidence}</td><td className="p-2">{new Date(e.created_at).toISOString()}</td></tr>)}</tbody></table></div>}
  </>}
  </section>
