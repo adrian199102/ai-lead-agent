@@ -727,6 +727,15 @@ jobs:
            perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.admin'),true);
            insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,l,'pending','Correction pending review');
            if (select count(*) from public.sales_outcome_events where business_id=b)<>2 then raise exception 'History missing'; end if;
+           perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.owner'),true);
+           if (public.record_sales_outcome(e,b,l,'won','Signed agreement')).id is distinct from e then raise exception 'Replay mismatch'; end if;
+           begin
+            perform public.record_sales_outcome(e,b,l,'lost','Conflicting evidence');
+            raise exception 'Conflicting replay accepted';
+           exception when unique_violation then null; end;
+           if (select count(*) from public.sales_outcome_events where business_id=b)<>2 then raise exception 'Replay mutated history'; end if;
+           if has_function_privilege('service_role','public.record_sales_outcome(uuid,uuid,uuid,text,text)','execute') or has_any_column_privilege('service_role','public.sales_outcome_events','INSERT') then raise exception 'AI service role access'; end if;
+
            foreach r in array array['agent','viewer','outsider'] loop
             perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.'||r),true);
             if exists(select 1 from public.sales_outcome_events where business_id=b) then raise exception 'Unauthorized read'; end if;
