@@ -680,3 +680,61 @@ jobs:
           end $monitor$;
           rollback;
           SQL
+
+      - name: Sales outcome draft regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 --single-transaction -f supabase/drafts/sales_outcome_events.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $qa$
+          declare b uuid; other_b uuid; l uuid; other_l uuid; u uuid; r text;
+          begin
+           insert into public.businesses(name) values('Outcome QA') returning id into b;
+           insert into public.businesses(name) values('Foreign outcome QA') returning id into other_b;
+           insert into public.leads(business_id,name) values(b,'Outcome QA') returning id into l;
+           insert into public.leads(business_id,name) values(other_b,'Foreign outcome QA') returning id into other_l;
+           perform set_config('qa.outcome.b',b::text,true);
+           perform set_config('qa.outcome.l',l::text,true);
+           perform set_config('qa.outcome.other_l',other_l::text,true);
+           foreach r in array array['owner','admin','agent','viewer','outsider'] loop
+            u:=gen_random_uuid();
+            insert into auth.users(id,email,email_confirmed_at) values(u,r||'-outcome@example.invalid',now());
+            if r<>'outsider' then insert into public.business_memberships(business_id,user_id,role) values(b,u,r); end if;
+            perform set_config('qa.outcome.'||r,u::text,true);
+           end loop;
+           if has_table_privilege('anon','public.sales_outcome_events','SELECT') or has_any_column_privilege('anon','public.sales_outcome_events','INSERT') or has_table_privilege('authenticated','public.sales_outcome_events','UPDATE') or has_table_privilege('authenticated','public.sales_outcome_events','DELETE') or has_column_privilege('authenticated','public.sales_outcome_events','recorded_by','INSERT') or has_column_privilege('authenticated','public.sales_outcome_events','created_at','INSERT') then raise exception 'Unexpected grants'; end if;
+          end $qa$;
+          set local role authenticated;
+          do $qa$
+          declare b uuid:=current_setting('qa.outcome.b')::uuid; l uuid:=current_setting('qa.outcome.l')::uuid; other_l uuid:=current_setting('qa.outcome.other_l')::uuid; r text; e uuid:=gen_random_uuid();
+          begin
+           perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.owner'),true);
+           insert into public.sales_outcome_events(id,business_id,lead_id,outcome,evidence) values(e,b,l,'won','Signed agreement');
+           begin
+            insert into public.sales_outcome_events(id,business_id,lead_id,outcome,evidence) values(e,b,l,'won','Signed agreement');
+            raise exception 'Duplicate accepted';
+           exception when unique_violation then null; end;
+           begin
+            insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,other_l,'won','Foreign lead');
+            raise exception 'Foreign lead accepted';
+           exception when insufficient_privilege then null; end;
+           begin
+            insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,l,'won',' ');
+            raise exception 'Blank evidence accepted';
+           exception when check_violation then null; end;
+           perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.admin'),true);
+           insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,l,'pending','Correction pending review');
+           if (select count(*) from public.sales_outcome_events where business_id=b)<>2 then raise exception 'History missing'; end if;
+           foreach r in array array['agent','viewer','outsider'] loop
+            perform set_config('request.jwt.claim.sub',current_setting('qa.outcome.'||r),true);
+            if exists(select 1 from public.sales_outcome_events where business_id=b) then raise exception 'Unauthorized read'; end if;
+            begin
+             insert into public.sales_outcome_events(business_id,lead_id,outcome,evidence) values(b,l,'lost','Unauthorized');
+             raise exception 'Unauthorized insert';
+            exception when insufficient_privilege then null; end;
+           end loop;
+          end $qa$;
+          rollback;
+          SQL
