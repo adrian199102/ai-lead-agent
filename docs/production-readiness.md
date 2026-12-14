@@ -15,3 +15,12 @@
 
 ## Operational caution
 The production endpoint is source code in draft PR #1; no public deployment or real-secret API integration has been performed. Keep PR draft.
+
+
+## 2026-12-14 — Part 11 verified checkpoint
+- PRD-SEC-004/005/006 hosted migrations recorded; SEC006 version 20261214101937, pinned blob f0187c13956df83b7da9aa79fe93f944f4e3f099.
+- All four CI workflows passed at 60d41cd832f553025aafc328499bf0ac7d407ee5, including versioned migration regression. Backend and frontend mandatory npm audit --audit-level=high gates passed; lower severity findings not assessed.
+- Security advisor: 0 errors, 14 authenticated SECURITY DEFINER warnings, 1 leaked-password protection warning, 8 RLS-without-policy informational findings. Direct table access restrictions previously checked; actual HTTP isolation remains outstanding.
+- The existing web/app/api/security-test/route.ts requires NODE_ENV=development and INTERNAL_QA_ENABLED=true. Do not relax this restriction for hosted preview. Use a trusted local client with actual development-only user sessions and authorized Vercel protection access. Never copy credentials into chat or logs.
+- Required HTTP evidence: missing/invalid JWT 401; foreign workspace and viewer 403; authorized synthetic create 201; replay 200 same ID; conflicting replay 409; direct Data API tenant isolation; verify persisted counts and audit records. Deployment protection responses are not application authorization evidence.
+- Production activation remains on hold. Historical dependency findings above are superseded at the high/critical CI threshold, not a claim of zero vulnerabilities.
