@@ -878,10 +878,11 @@ jobs:
           )
           test "$(printf '%s\n' "$ACTUAL" | tail -1)" = "$EXPECTED"
 
-      - name: Observe concurrent membership revocation (disposable database)
+      - name: Require concurrent membership revocation safety
         shell: bash
         run: |
           set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/membership_authorization_locking.sql
           read -r B A T < <(psql -At -F ' ' -v ON_ERROR_STOP=1 <<'SQL'
           with b as (insert into public.businesses(name) values('Concurrent membership QA') returning id),
           a as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'race-admin@example.invalid',now()) returning id),
@@ -890,11 +891,11 @@ jobs:
           select b.id,a.id,t.id from b,a,t;
           SQL
           )
-          # Hold the target lock, wait for the admin RPC to block, then revoke admin.
-          # This is a diagnostic, not a passing security gate.
+          # Hold both membership locks, wait for the RPC, then revoke admin.
+          # Both rows are locked before the RPC; demotion must win.
           psql -v ON_ERROR_STOP=1 <<SQL > /tmp/role-lock.log &
           begin;
-          select 1 from public.business_memberships where business_id='$B' and user_id='$T' for update;
+          select 1 from public.business_memberships where business_id='$B' and user_id in ('$A','$T') order by user_id for update;
           do \$qa\$ begin
             for i in 1..100 loop
               perform pg_stat_clear_snapshot();
@@ -929,7 +930,8 @@ jobs:
           test "$(psql -At -c "select role from public.business_memberships where business_id='$B' and user_id='$A'")" = viewer
           TARGET=$(psql -At -c "select role from public.business_memberships where business_id='$B' and user_id='$T'")
           if test "$RPC_STATUS" = 0 && test "$TARGET" = viewer; then
-            echo "::warning::SEC-010 reproduced: in-flight RPC completed after actor demotion"
+            echo "SEC-010 failed: in-flight RPC completed after actor demotion"
+            exit 1
           elif test "$RPC_STATUS" != 0 && test "$TARGET" = agent && grep -q 'Forbidden' /tmp/role-rpc.log; then
             echo "SEC-010 RPC rejected after actor demotion"
           else
