@@ -1234,3 +1234,43 @@ jobs:
           end $$;
           rollback;
           SQL
+
+      - name: PRD-SEC-006 successful review and follow-up writes
+        shell: bash
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $$ declare b uuid; u uuid; l uuid; r text; begin
+            insert into public.businesses(name) values('SEC006 write QA') returning id into b;
+            perform set_config('qa.b',b::text,true);
+            foreach r in array array['owner','admin'] loop
+              u:=gen_random_uuid();
+              insert into auth.users(id,email,email_confirmed_at) values(u,u::text||'@example.invalid',now());
+              insert into public.business_memberships(business_id,user_id,role) values(b,u,r);
+              insert into public.leads(business_id,name) values(b,'SEC006 '||r) returning id into l;
+              insert into public.qualification_assessments(business_id,lead_id,required_fields,missing_fields,completeness_score,next_action)
+              values(b,l,array['budget'],array[]::text[],100,'review_qualification');
+              perform set_config('qa.'||r,u::text,true);
+              perform set_config('qa.lead_'||r,l::text,true);
+            end loop;
+          end $$;
+          set local role authenticated;
+          do $$ declare b uuid:=current_setting('qa.b')::uuid; l uuid; r text; begin
+            foreach r in array array['owner','admin'] loop
+              perform set_config('request.jwt.claim.sub',current_setting('qa.'||r),true);
+              l:=current_setting('qa.lead_'||r)::uuid;
+              perform public.submit_qualification_review(b,l,'request_info','QA clarification');
+              perform public.manage_human_follow_up(b,l,'assign','QA clarification');
+              perform public.manage_human_follow_up(b,l,'resolve',null,'QA response');
+              perform public.submit_qualification_review(b,l,'approve');
+            end loop;
+          end $$;
+          reset role;
+          do $$ declare b uuid:=current_setting('qa.b')::uuid; begin
+            if (select count(*) from public.qualification_assessments where business_id=b and qualification_decision='qualified')<>2 then raise exception 'Expected qualified assessments missing'; end if;
+            if (select count(*) from public.human_follow_ups where business_id=b and status='resolved')<>2 then raise exception 'Expected resolved followups missing'; end if;
+            if (select count(*) from public.qualification_review_events where business_id=b)<>4 then raise exception 'Expected review audit events missing'; end if;
+            if (select count(*) from public.human_follow_up_events where business_id=b)<>4 then raise exception 'Expected followup audit events missing'; end if;
+          end $$;
+          rollback;
+          SQL
