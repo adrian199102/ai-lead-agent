@@ -1189,3 +1189,48 @@ jobs:
             test "$(q "select role from public.business_memberships where business_id='$B' and user_id='$A'")" = viewer
             echo "SEC006 $rpc: authorization denied after concurrent demotion"
           done
+
+      - name: PRD-SEC-006 role and tenant regression
+        shell: bash
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $$ declare b uuid; other_b uuid; u uuid; r text; begin
+            insert into public.businesses(name) values('SEC006 permissions') returning id into b;
+            insert into public.businesses(name) values('SEC006 other tenant') returning id into other_b;
+            perform set_config('qa.b',b::text,true);
+            perform set_config('qa.other',other_b::text,true);
+            foreach r in array array['owner','admin','agent','viewer','outsider'] loop
+              u:=gen_random_uuid();
+              insert into auth.users(id,email,email_confirmed_at) values(u,u::text||'@example.invalid',now());
+              if r<>'outsider' then insert into public.business_memberships(business_id,user_id,role) values(b,u,r); end if;
+              perform set_config('qa.'||r,u::text,true);
+            end loop;
+          end $$;
+          set local role authenticated;
+          do $$ declare b uuid:=current_setting('qa.b')::uuid; other_b uuid:=current_setting('qa.other')::uuid; r text; target uuid; begin
+            foreach r in array array['agent','viewer','outsider','owner','admin'] loop
+              perform set_config('request.jwt.claim.sub',current_setting('qa.'||r),true);
+              target:=case when r in ('owner','admin') then other_b else b end;
+              begin perform public.manage_human_follow_up(target,gen_random_uuid(),'assign','QA'); raise exception 'followup unauthorized'; exception when insufficient_privilege then null; end;
+              begin perform public.save_business_knowledge(target,null,'faq','QA','QA',true); raise exception 'knowledge unauthorized'; exception when insufficient_privilege then null; end;
+              begin perform public.set_business_currency(target,'PHP'); raise exception 'currency unauthorized'; exception when insufficient_privilege then null; end;
+              begin perform public.set_business_qualification_rules(target,array['budget']::text[]); raise exception 'rules unauthorized'; exception when insufficient_privilege then null; end;
+              begin perform public.submit_qualification_review(target,gen_random_uuid(),'approve'); raise exception 'review unauthorized'; exception when insufficient_privilege then null; end;
+            end loop;
+            foreach r in array array['owner','admin'] loop
+              perform set_config('request.jwt.claim.sub',current_setting('qa.'||r),true);
+              perform public.save_business_knowledge(b,null,'faq','QA '||r,'QA',true);
+              perform public.set_business_currency(b,'PHP');
+              perform public.set_business_qualification_rules(b,array['budget']::text[]);
+              begin perform public.manage_human_follow_up(b,gen_random_uuid(),'assign','QA'); raise exception 'missing lead accepted'; exception when no_data_found then null; end;
+              begin perform public.submit_qualification_review(b,gen_random_uuid(),'approve'); raise exception 'missing lead accepted'; exception when no_data_found then null; end;
+            end loop;
+          end $$;
+          reset role;
+          do $$ begin
+            if (select count(*) from public.business_knowledge where business_id=current_setting('qa.b')::uuid)<>2 then raise exception 'Expected knowledge writes missing'; end if;
+            if exists(select 1 from public.business_knowledge where business_id=current_setting('qa.other')::uuid) then raise exception 'Cross tenant knowledge write'; end if;
+          end $$;
+          rollback;
+          SQL
