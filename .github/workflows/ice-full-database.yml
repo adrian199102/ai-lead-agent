@@ -1138,3 +1138,54 @@ jobs:
             cat /tmp/invite-rpc.log
             exit 1
           fi
+
+      - name: Require PRD-SEC-006 concurrent privileged RPC authorization safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/privileged_rpc_authorization_locking.sql
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          for rpc in followup knowledge currency rules review; do
+            B=$(q "insert into public.businesses(name) values('SEC006 QA $rpc') returning id")
+            A=$(q "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'sec006-$rpc@example.invalid',now()) returning id")
+            q "insert into public.business_memberships(business_id,user_id,role) values('$B','$A','admin')"
+            case "$rpc" in
+              followup) CALL="select * from public.manage_human_follow_up('$B',gen_random_uuid(),'assign','QA')" ;;
+              knowledge) CALL="select public.save_business_knowledge('$B',null,'faq','QA','QA',true)" ;;
+              currency) CALL="select public.set_business_currency('$B','PHP')" ;;
+              rules) CALL="select public.set_business_qualification_rules('$B',array['budget']::text[])" ;;
+              review) CALL="select * from public.submit_qualification_review('$B',gen_random_uuid(),'approve')" ;;
+            esac
+            PGAPPNAME=sec006-locker psql -X -v ON_ERROR_STOP=1 <<SQL > /tmp/sec006-locker.log 2>&1 &
+          begin;
+          select 1 from public.business_memberships where business_id='$B' and user_id='$A' for update;
+          do \$qa\$ begin
+            for i in 1..100 loop
+              perform pg_stat_clear_snapshot();
+              if exists(select 1 from pg_stat_activity where application_name='sec006-rpc' and pg_backend_pid()=any(pg_blocking_pids(pid))) then
+                update public.business_memberships set role='viewer' where business_id='$B' and user_id='$A';
+                return;
+              end if;
+              perform pg_sleep(0.1);
+            end loop;
+            raise exception 'RPC did not wait on actor membership lock';
+          end \$qa\$;
+          commit;
+          SQL
+            P=$!
+            READY=0
+            for i in $(seq 1 100); do
+              if test "$(q "select count(*) from pg_stat_activity where application_name='sec006-locker' and query like 'do %' and state='active'")" = 1; then READY=1; break; fi
+              sleep 0.1
+            done
+            test "$READY" = 1
+            set +e
+            PGAPPNAME=sec006-rpc psql -X -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "begin; set local statement_timeout='20s'; set local role authenticated; set local request.jwt.claim.sub='$A'; $CALL; commit;" > /tmp/sec006-rpc.log 2>&1
+            STATUS=$?
+            set -e
+            wait "$P" || { cat /tmp/sec006-locker.log /tmp/sec006-rpc.log; exit 1; }
+            test "$STATUS" != 0
+            grep -q '42501' /tmp/sec006-rpc.log
+            test "$(q "select role from public.business_memberships where business_id='$B' and user_id='$A'")" = viewer
+            echo "SEC006 $rpc: authorization denied after concurrent demotion"
+          done
