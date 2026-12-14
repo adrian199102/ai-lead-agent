@@ -1139,6 +1139,44 @@ jobs:
             exit 1
           fi
 
+      - name: Reproduce unpatched PRD-SEC-006 currency authorization race
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          B=$(q "insert into public.businesses(name) values('SEC006 baseline race') returning id")
+          A=$(q "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'sec006-baseline@example.invalid',now()) returning id")
+          q "insert into public.business_memberships(business_id,user_id,role) values('$B','$A','admin'); insert into public.business_currency_settings(business_id,currency_code,updated_by) values('$B','USD','$A')"
+          PGAPPNAME=sec006-baseline-locker psql -X -v ON_ERROR_STOP=1 <<SQL > /tmp/sec006-baseline-locker.log 2>&1 &
+          begin;
+          select 1 from public.business_memberships where business_id='$B' and user_id='$A' for update;
+          select 1 from public.business_currency_settings where business_id='$B' for update;
+          do \$qa\$ begin
+            for i in 1..100 loop
+              perform pg_stat_clear_snapshot();
+              if exists(select 1 from pg_stat_activity where application_name='sec006-baseline-rpc' and pg_backend_pid()=any(pg_blocking_pids(pid))) then
+                update public.business_memberships set role='viewer' where business_id='$B' and user_id='$A';
+                return;
+              end if;
+              perform pg_sleep(0.1);
+            end loop;
+            raise exception 'Baseline RPC did not reach lock barrier';
+          end \$qa\$;
+          commit;
+          SQL
+          P=$!
+          READY=0
+          for i in $(seq 1 100); do
+            if test "$(q "select count(*) from pg_stat_activity where application_name='sec006-baseline-locker' and query like 'do %' and state='active'")" = 1; then READY=1; break; fi
+            sleep 0.1
+          done
+          test "$READY" = 1
+          PGAPPNAME=sec006-baseline-rpc psql -X -v ON_ERROR_STOP=1 -c "begin; set local statement_timeout='20s'; set local role authenticated; set local request.jwt.claim.sub='$A'; select public.set_business_currency('$B','PHP'); commit;"
+          wait "$P"
+          test "$(q "select role from public.business_memberships where business_id='$B' and user_id='$A'")" = viewer
+          test "$(q "select currency_code from public.business_currency_settings where business_id='$B'")" = PHP
+          echo "Unpatched currency authorization race reproduced in disposable CI database"
+
       - name: Require PRD-SEC-006 concurrent privileged RPC authorization safety
         shell: bash
         run: |
