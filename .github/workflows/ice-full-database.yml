@@ -1312,3 +1312,23 @@ jobs:
           end $$;
           rollback;
           SQL
+
+      - name: PRD-SEC-006 concurrent authorized configuration writes
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          B=$(q "insert into public.businesses(name) values('SEC006 lock order QA') returning id")
+          A=$(q "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'sec006-lock-a@example.invalid',now()) returning id")
+          C=$(q "insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'sec006-lock-c@example.invalid',now()) returning id")
+          q "insert into public.business_memberships(business_id,user_id,role) values('$B','$A','owner'),('$B','$C','admin')"
+          for i in $(seq 1 3); do
+            PGAPPNAME=sec006-order-a q "begin; set local statement_timeout='15s'; set local role authenticated; set local request.jwt.claim.sub='$A'; select public.save_business_knowledge('$B',null,'faq','Owner $i','QA',false); select pg_sleep(0.2); select public.set_business_currency('$B','PHP'); select public.set_business_qualification_rules('$B',array['budget']::text[]); commit;" > /tmp/sec006-order-a.log 2>&1 &
+            P=$!
+            PGAPPNAME=sec006-order-c q "begin; set local statement_timeout='15s'; set local role authenticated; set local request.jwt.claim.sub='$C'; select public.save_business_knowledge('$B',null,'faq','Admin $i','QA',false); select public.set_business_currency('$B','USD'); select public.set_business_qualification_rules('$B',array['timeline']::text[]); commit;" > /tmp/sec006-order-c.log 2>&1 &
+            Q=$!
+            wait "$P" || { cat /tmp/sec006-order-a.log; exit 1; }
+            wait "$Q" || { cat /tmp/sec006-order-c.log; exit 1; }
+          done
+          test "$(q "select count(*) from public.business_knowledge where business_id='$B'")" = 6
+          echo "Concurrent authorized configuration transactions completed without deadlock or timeout"
