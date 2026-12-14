@@ -1077,10 +1077,11 @@ jobs:
           wait "$Q"
           test "$(psql -At -c "select count(*) from public.business_memberships where business_id='$B' and role='admin'")" = 2
 
-      - name: Diagnose concurrent invitation authorization
+      - name: Require concurrent invitation authorization safety
         shell: bash
         run: |
           set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/invitation_authorization_locking.sql
           read -r B A T < <(psql -At -F ' ' -v ON_ERROR_STOP=1 <<'SQL'
           with b as (insert into public.businesses(name) values('Invitation race QA') returning id),
           a as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'invite-race-admin@example.invalid',now()) returning id),
@@ -1092,6 +1093,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -c "insert into public.business_invitations(business_id,invited_user_id,invited_by,role) values('$B','$T','$A','viewer')"
           PGAPPNAME=invite-race-locker psql -v ON_ERROR_STOP=1 <<SQL > /tmp/invite-lock.log &
           begin;
+          select 1 from public.business_memberships where business_id='$B' and user_id='$A' for update;
           select 1 from public.business_invitations where business_id='$B' and invited_user_id='$T' for update;
           do \$qa\$ begin
             for i in 1..100 loop
@@ -1128,7 +1130,8 @@ jobs:
           test "$(psql -At -c "select role from public.business_memberships where business_id='$B' and user_id='$A'")" = viewer
           ROLE=$(psql -At -c "select role from public.business_invitations where business_id='$B' and invited_user_id='$T'")
           if test "$STATUS" = 0 && test "$ROLE" = agent; then
-            echo "::warning::Invitation authorization race reproduced"
+            echo "Invitation authorization race reproduced"
+            exit 1
           elif test "$STATUS" != 0 && test "$ROLE" = viewer && grep -q Forbidden /tmp/invite-rpc.log; then
             echo "Invitation authorization race rejected"
           else
