@@ -31,3 +31,6 @@ The production endpoint is source code in draft PR #1; no public deployment or r
 - Independent hosted SQL verification: HTTP-010 passed. Exactly one lead, original inbound message, state, assessment and inbound event per QA Tenant A/B; only two run-prefixed events, no rejected-request events or duplicate leads. Sequential replay only, not hosted concurrent load evidence.
 - API preview dpl_4CZeS2gtuiibLF4XmbhpwACFJ1U5, source cd04416fe1051808a2ad4c03067f429e5f5bc48c. Production remains on hold. Temporary bypass revocation and local credential cleanup requested, not yet confirmed. Retain isolated QA fixtures.
 - Remaining: password recovery abuse review, session revocation, leaked-password protection, advisor dispositions and hosted concurrency evidence.
+
+## Auth hardening roadmap decision — 2026-12-14
+PRD-SEC-007-B CAPTCHA integration deferred by product owner. Candidate: Cloudflare Turnstile for sign-in, registration and recovery. Not a blocker for Part 11 development; residual direct Auth bot/abuse risk remains and must be considered at production acceptance. Native and application recovery quotas retained. No hosted settings changed. Production activation remains on hold.
