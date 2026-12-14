@@ -1035,3 +1035,44 @@ jobs:
           end $$;
           rollback;
           SQL
+
+      - name: Membership RPC grants and opposite actor ordering
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $$ declare sig text; begin
+          foreach sig in array array['public.update_workspace_member_role(uuid,uuid,text)','public.remove_workspace_member(uuid,uuid)'] loop
+          if has_function_privilege('anon',sig,'EXECUTE') or not has_function_privilege('authenticated',sig,'EXECUTE') then raise exception 'Unexpected RPC grant: %',sig; end if;
+          if not exists(select 1 from pg_proc where oid=sig::regprocedure and prosecdef and proconfig @> array['search_path=""']) then raise exception 'Unexpected RPC security configuration: %',sig; end if;
+          end loop;
+          end $$;
+          SQL
+          read -r B A T < <(psql -At -F ' ' -v ON_ERROR_STOP=1 <<'SQL'
+          with b as (insert into public.businesses(name) values('Opposite membership QA') returning id),
+          a as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'opposite-admin-a@example.invalid',now()) returning id),
+          t as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'opposite-admin-b@example.invalid',now()) returning id),
+          m as (insert into public.business_memberships(business_id,user_id,role) select b.id,a.id,'admin' from b,a union all select b.id,t.id,'admin' from b,t returning business_id)
+          select b.id,a.id,t.id from b,a,t;
+          SQL
+          )
+          attempt() {
+            psql -v ON_ERROR_STOP=1 <<SQL
+          begin;
+          set local statement_timeout='10s';
+          set local role authenticated;
+          set local request.jwt.claim.sub='$1';
+          do \$qa\$ begin
+            begin
+              perform public.update_workspace_member_role('$B','$2','viewer');
+              raise exception 'Peer admin demotion accepted';
+            exception when insufficient_privilege then null; end;
+          end \$qa\$;
+          commit;
+          SQL
+          }
+          attempt "$A" "$T" > /tmp/opposite-a & P=$!
+          attempt "$T" "$A" > /tmp/opposite-b & Q=$!
+          wait "$P"
+          wait "$Q"
+          test "$(psql -At -c "select count(*) from public.business_memberships where business_id='$B' and role='admin'")" = 2
