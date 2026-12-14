@@ -24,3 +24,10 @@ The production endpoint is source code in draft PR #1; no public deployment or r
 - The existing web/app/api/security-test/route.ts requires NODE_ENV=development and INTERNAL_QA_ENABLED=true. Do not relax this restriction for hosted preview. Use a trusted local client with actual development-only user sessions and authorized Vercel protection access. Never copy credentials into chat or logs.
 - Required HTTP evidence: missing/invalid JWT 401; foreign workspace and viewer 403; authorized synthetic create 201; replay 200 same ID; conflicting replay 409; direct Data API tenant isolation; verify persisted counts and audit records. Deployment protection responses are not application authorization evidence.
 - Production activation remains on hold. Historical dependency findings above are superseded at the high/critical CI threshold, not a claim of zero vulnerabilities.
+
+## Part 11 — Live HTTP acceptance, 2026-12-14
+- Runner commit 7e779f77db1be0fc9046687d5ca08f83f2ad690f; four CI workflows passed. Local syntax check passed.
+- Operator-provided runner output: qa-http-500c5f4b-5b85-4d07-8cb4-0f62547a2977. HTTP-001/002 401, 003/004 403, 005/006 201, 007 200 same lead, 008 409, 009 direct lead read isolation passed for both owners and viewer.
+- Independent hosted SQL verification: HTTP-010 passed. Exactly one lead, original inbound message, state, assessment and inbound event per QA Tenant A/B; only two run-prefixed events, no rejected-request events or duplicate leads. Sequential replay only, not hosted concurrent load evidence.
+- API preview dpl_4CZeS2gtuiibLF4XmbhpwACFJ1U5, source cd04416fe1051808a2ad4c03067f429e5f5bc48c. Production remains on hold. Temporary bypass revocation and local credential cleanup requested, not yet confirmed. Retain isolated QA fixtures.
+- Remaining: password recovery abuse review, session revocation, leaked-password protection, advisor dispositions and hosted concurrency evidence.
