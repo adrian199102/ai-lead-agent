@@ -1364,20 +1364,20 @@ jobs:
             if private.has_active_user_session() is distinct from false then raise exception 'Missing claim accepted'; end if;
           end $$;
           reset role;
-          do $ begin
+          do $session_test$ begin
             if has_function_privilege('anon','public.check_backend_active_session(uuid,uuid)','EXECUTE') or has_function_privilege('authenticated','public.check_backend_active_session(uuid,uuid)','EXECUTE') then raise exception 'Backend bridge exposed'; end if;
-          end $;
+          end $session_test$;
           set local role service_role;
-          do $ begin
+          do $session_test$ begin
             if public.check_backend_active_session('80000000-0000-0000-0000-000000000001','81000000-0000-0000-0000-000000000001') is distinct from true then raise exception 'Backend active session rejected'; end if;
             if public.check_backend_active_session('80000000-0000-0000-0000-000000000001','81000000-0000-0000-0000-000000000002') is distinct from false or public.check_backend_active_session('80000000-0000-0000-0000-000000000001','81000000-0000-0000-0000-000000000003') is distinct from false or public.check_backend_active_session(null,null) is distinct from false then raise exception 'Backend invalid session accepted'; end if;
-          end $;
+          end $session_test$;
           reset role;
           delete from auth.sessions where id='81000000-0000-0000-0000-000000000001';
           set local role service_role;
-          do $ begin
+          do $session_test$ begin
             if public.check_backend_active_session('80000000-0000-0000-0000-000000000001','81000000-0000-0000-0000-000000000001') is distinct from false then raise exception 'Backend revoked session accepted'; end if;
-          end $;
+          end $session_test$;
           reset role;
           set local role authenticated;
           set local request.jwt.claims='{"session_id":"81000000-0000-0000-0000-000000000001"}';
