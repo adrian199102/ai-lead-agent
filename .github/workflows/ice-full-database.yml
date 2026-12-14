@@ -1181,7 +1181,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          psql -v ON_ERROR_STOP=1 -f supabase/drafts/privileged_rpc_authorization_locking.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214101937_prd_sec_006_privileged_rpc_authorization_locking.sql
           q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
           for rpc in followup knowledge currency rules review; do
             B=$(q "insert into public.businesses(name) values('SEC006 QA $rpc') returning id")
