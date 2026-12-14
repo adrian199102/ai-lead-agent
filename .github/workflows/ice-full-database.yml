@@ -998,3 +998,40 @@ jobs:
             cat /tmp/role-rpc.log
             exit 1
           fi
+
+      - name: Membership permission regression after locking fix
+        shell: bash
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $$ declare b uuid; u uuid; r text; begin
+          insert into public.businesses(name) values('Part11 role QA') returning id into b;
+          perform set_config('qa.b',b::text,true);
+          foreach r in array array['owner','admin','agent','viewer','outsider'] loop
+          u:=gen_random_uuid(); insert into auth.users(id,email,email_confirmed_at) values(u,u::text||'@example.invalid',now());
+          if r<>'outsider' then insert into public.business_memberships(business_id,user_id,role) values(b,u,r); end if;
+          perform set_config('qa.'||r,u::text,true);
+          end loop; end $$;
+          set local role authenticated;
+          do $$ declare b uuid:=current_setting('qa.b')::uuid; a uuid:=current_setting('qa.admin')::uuid; o uuid:=current_setting('qa.owner')::uuid; g uuid:=current_setting('qa.agent')::uuid; v uuid:=current_setting('qa.viewer')::uuid; r text; begin
+          foreach r in array array['agent','viewer','outsider'] loop
+          perform set_config('request.jwt.claim.sub',current_setting('qa.'||r),true);
+          begin perform public.update_workspace_member_role(b,g,'admin'); raise exception 'unauthorized role update'; exception when insufficient_privilege then null; end;
+          begin perform public.remove_workspace_member(b,g); raise exception 'unauthorized removal'; exception when insufficient_privilege then null; end;
+          end loop;
+          perform set_config('request.jwt.claim.sub',a::text,true);
+          begin perform public.update_workspace_member_role(b,g,'admin'); raise exception 'admin promotion allowed'; exception when insufficient_privilege then null; end;
+          begin perform public.remove_workspace_member(b,o); raise exception 'owner removal allowed'; exception when insufficient_privilege then null; end;
+          begin perform public.update_workspace_member_role(b,a,'viewer'); raise exception 'self change allowed'; exception when insufficient_privilege then null; end;
+          perform public.update_workspace_member_role(b,g,'viewer');
+          perform set_config('request.jwt.claim.sub',o::text,true);
+          perform public.update_workspace_member_role(b,g,'admin');
+          perform public.remove_workspace_member(b,v);
+          end $$;
+          reset role;
+          do $$ begin
+          if (select role from public.business_memberships where business_id=current_setting('qa.b')::uuid and user_id=current_setting('qa.agent')::uuid) is distinct from 'admin' then raise exception 'promotion missing'; end if;
+          if exists(select 1 from public.business_memberships where business_id=current_setting('qa.b')::uuid and user_id=current_setting('qa.viewer')::uuid) then raise exception 'removal missing'; end if;
+          end $$;
+          rollback;
+          SQL
