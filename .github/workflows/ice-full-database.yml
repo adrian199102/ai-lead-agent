@@ -938,3 +938,63 @@ jobs:
             cat /tmp/role-rpc.log
             exit 1
           fi
+
+      - name: Require concurrent member removal safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r B A T < <(psql -At -F ' ' -v ON_ERROR_STOP=1 <<'SQL'
+          with b as (insert into public.businesses(name) values('Concurrent membership QA') returning id),
+          a as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'remove-race-admin@example.invalid',now()) returning id),
+          t as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'remove-race-target@example.invalid',now()) returning id),
+          m as (insert into public.business_memberships(business_id,user_id,role) select b.id,a.id,'admin' from b,a union all select b.id,t.id,'agent' from b,t returning business_id)
+          select b.id,a.id,t.id from b,a,t;
+          SQL
+          )
+          # Hold both membership locks, wait for the RPC, then revoke admin.
+          # Both rows are locked before the RPC; demotion must win.
+          psql -v ON_ERROR_STOP=1 <<SQL > /tmp/role-lock.log &
+          begin;
+          select 1 from public.business_memberships where business_id='$B' and user_id in ('$A','$T') order by user_id for update;
+          do \$qa\$ begin
+            for i in 1..100 loop
+              perform pg_stat_clear_snapshot();
+              if exists(select 1 from pg_stat_activity where application_name='role-race-rpc' and wait_event_type='Lock') then
+                update public.business_memberships set role='viewer' where business_id='$B' and user_id='$A';
+                return;
+              end if;
+              perform pg_sleep(0.1);
+            end loop;
+            raise exception 'RPC did not reach lock barrier';
+          end \$qa\$;
+          commit;
+          SQL
+          LOCKER=$!
+          # Confirm the lock holder is executing its barrier before launching RPC.
+          for i in $(seq 1 100); do
+            if test "$(psql -At -c "select count(*) from pg_stat_activity where query like 'do %RPC did not reach lock barrier%' and pid<>pg_backend_pid() and state='active'")" = 1; then break; fi
+            sleep 0.1
+          done
+          set +e
+          PGAPPNAME=role-race-rpc psql -v ON_ERROR_STOP=1 <<SQL > /tmp/role-rpc.log 2>&1
+          begin;
+          set local statement_timeout='20s';
+          set local role authenticated;
+          set local request.jwt.claim.sub='$A';
+          select public.remove_workspace_member('$B','$T');
+          commit;
+          SQL
+          RPC_STATUS=$?
+          set -e
+          wait "$LOCKER"
+          test "$(psql -At -c "select role from public.business_memberships where business_id='$B' and user_id='$A'")" = viewer
+          TARGET=$(psql -At -c "select role from public.business_memberships where business_id='$B' and user_id='$T'")
+          if test "$RPC_STATUS" = 0; then
+            echo "SEC-010 failed: in-flight RPC completed after actor demotion"
+            exit 1
+          elif test "$RPC_STATUS" != 0 && test "$TARGET" = agent && grep -q 'Forbidden' /tmp/role-rpc.log; then
+            echo "SEC-010 removal rejected after actor demotion"
+          else
+            cat /tmp/role-rpc.log
+            exit 1
+          fi
