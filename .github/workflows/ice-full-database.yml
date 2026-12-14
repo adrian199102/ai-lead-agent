@@ -882,7 +882,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          psql -v ON_ERROR_STOP=1 -f supabase/drafts/membership_authorization_locking.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261214095238_membership_authorization_locking.sql
           read -r B A T < <(psql -At -F ' ' -v ON_ERROR_STOP=1 <<'SQL'
           with b as (insert into public.businesses(name) values('Concurrent membership QA') returning id),
           a as (insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'race-admin@example.invalid',now()) returning id),
