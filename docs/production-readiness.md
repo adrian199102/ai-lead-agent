@@ -39,3 +39,8 @@ PRD-SEC-007-B CAPTCHA integration deferred by product owner. Candidate: Cloudfla
 ### PRD-SEC-008 dashboard acceptance — 2026-12-15
 
 User confirmed SES-UAT-001 through SES-UAT-008 all pass (8/8). SES-UAT-005 uses current menu Sales > Sales Intelligence; DEF-SES-003 withdrawn as test terminology error, not application defect. Frontend preview f0f5165 and API preview 0207e8e READY; all four mandatory CI workflows passed at 0207e8e. Live revoked-token replay runner scripts/qa-preview-session.mjs remains unexecuted. Production activation remains on hold.
+
+
+### PRD-SEC-008 live acceptance — 2026-12-15
+
+User-provided terminal evidence: qa-session-2ceea156-7f00-418e-a7a3-0fb25fac4b11, SES-LIVE-001–008 all pass. Active probe/read/RPC 200; local sign-out succeeds; revoked probe false (200), RLS empty (200), RPC denied (403), backend denied (401) with exact application error. DEF-SES-004 resolved after replacing revoked automation bypass; no application security changes. Global sign-out, password-reset replay and independent persistence verification remain pending. Production hold unchanged.
