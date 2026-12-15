@@ -34,3 +34,8 @@ The production endpoint is source code in draft PR #1; no public deployment or r
 
 ## Auth hardening roadmap decision — 2026-12-14
 PRD-SEC-007-B CAPTCHA integration deferred by product owner. Candidate: Cloudflare Turnstile for sign-in, registration and recovery. Not a blocker for Part 11 development; residual direct Auth bot/abuse risk remains and must be considered at production acceptance. Native and application recovery quotas retained. No hosted settings changed. Production activation remains on hold.
+
+
+### PRD-SEC-008 dashboard acceptance — 2026-12-15
+
+User confirmed SES-UAT-001 through SES-UAT-008 all pass (8/8). SES-UAT-005 uses current menu Sales > Sales Intelligence; DEF-SES-003 withdrawn as test terminology error, not application defect. Frontend preview f0f5165 and API preview 0207e8e READY; all four mandatory CI workflows passed at 0207e8e. Live revoked-token replay runner scripts/qa-preview-session.mjs remains unexecuted. Production activation remains on hold.
