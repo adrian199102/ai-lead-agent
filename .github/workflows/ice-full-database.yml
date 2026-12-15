@@ -1406,5 +1406,31 @@ jobs:
           do $rls_test$ begin
             if exists(select 1 from public.businesses where id='82000000-0000-0000-0000-000000000001') then raise exception 'Revoked session read allowed'; end if;
           end $rls_test$;
+          reset role;
+          \i supabase/drafts/active_session_rpc.sql
+          set local role authenticated;
+          do $rpc_test$ declare stmt text; begin
+            foreach stmt in array array['select public.accept_workspace_invitation(null)','select public.create_business_workspace(''Revoked QA'')','select public.invite_workspace_member(null,null,null)','select public.list_business_knowledge(null)','select public.list_ice_monitoring(null)','select public.list_sales_decision_monitoring(null)','select public.list_workspace_members(null)','select public.manage_human_follow_up(null,null,null)','select public.record_sales_outcome(null,null,null,null,null)','select public.remove_workspace_member(null,null)','select public.sales_outcome_metrics(null)','select public.save_business_knowledge(null,null,null,null,null,null)','select public.set_business_currency(null,null)','select public.set_business_qualification_rules(null,null)','select public.submit_qualification_review(null,null,null)','select public.update_workspace_member_role(null,null,null)'] loop
+              begin
+                execute stmt;
+                raise exception 'Revoked RPC accepted: %',stmt;
+              exception when sqlstate '28000' then
+                if SQLERRM <> 'Active session required' then raise; end if;
+              end;
+            end loop;
+          end $rpc_test$;
+          reset role;
+          insert into auth.sessions values ('81000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001',null);
+          set local role authenticated;
+          select * from public.list_workspace_members('82000000-0000-0000-0000-000000000001');
+          select * from public.list_business_knowledge('82000000-0000-0000-0000-000000000001');
+          select public.set_business_currency('82000000-0000-0000-0000-000000000001','PHP');
+          do $rpc_test$ begin
+            begin
+              perform public.list_workspace_members('82000000-0000-0000-0000-000000000002');
+              raise exception 'Cross tenant RPC accepted';
+            exception when insufficient_privilege then null;
+            end;
+          end $rpc_test$;
           rollback;
           SQL
