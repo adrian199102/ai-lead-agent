@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { verifyActiveSession } from '../supabase/drafts/backend-active-session.mjs'
+import { verifyActiveSession } from '../src/services/activeSession.js'
 const user = '11111111-1111-4111-8111-111111111111'
 const session = '22222222-2222-4222-8222-222222222222'
 const token = overrides => 'Bearer e30.' + Buffer.from(JSON.stringify({sub:user,session_id:session,exp:Math.floor(Date.now()/1000)+600,...overrides})).toString('base64url') + '.mock'

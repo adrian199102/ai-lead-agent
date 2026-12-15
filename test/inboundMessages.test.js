@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildApp } from '../server.js'
+const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const SESSION = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const TOKEN = 'e30.' + Buffer.from(JSON.stringify({sub:USER,session_id:SESSION,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url') + '.mock'
+
 
 const BUSINESS = '11111111-1111-4111-8111-111111111111'
 const LEAD = '22222222-2222-4222-8222-222222222222'
@@ -16,8 +20,8 @@ function fakeDb(role = 'owner') {
     get calls() { return calls },
     get extracts() { return extracts },
     extract: async () => { extracts++; return { budget: null, timeline: 'next month' } },
-    auth: { getUser: async token => token === 'valid'
-      ? { data: { user: { id: 'user-1' } }, error: null }
+    auth: { getUser: async token => token === TOKEN
+      ? { data: { user: { id: USER } }, error: null }
       : { data: null, error: { message: 'invalid' } } },
     from: table => ({
       select: () => ({
@@ -26,14 +30,15 @@ function fakeDb(role = 'owner') {
         })
       })
     }),
-    rpc: async () => {
+    rpc: async (name,args) => {
+      if (name === 'check_backend_active_session') { assert.deepEqual(args,{p_user_id:USER,p_session_id:SESSION}); return {data:true,error:null} }
       calls++
       return { data: [{ out_message_id: MESSAGE, out_duplicate: calls > 1, out_budget: null, out_timeline: 'next month', out_required_fields: ['budget','timeline'], out_missing_fields: ['budget'], out_completeness_score: 50, out_next_action: 'ask_budget', out_qualification_decision: 'pending', out_outbound_message_id: OUTBOUND, out_outbound_reply: 'What is your estimated budget?' }], error: null }
     }
   }
 }
 
-function headers(token = 'valid') {
+function headers(token = TOKEN) {
   return { authorization: 'Bearer ' + token, 'idempotency-key': 'message-event-1' }
 }
 

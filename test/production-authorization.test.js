@@ -1,17 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildApp } from '../server.js'
+const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const SESSION = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const TOKEN = 'e30.' + Buffer.from(JSON.stringify({sub:USER,session_id:SESSION,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url') + '.mock'
+
 
 const A = '11111111-1111-4111-8111-111111111111'
 const B = '22222222-2222-4222-8222-222222222222'
 const payload = { business_id: A, message: 'Budget 100k next month' }
-const headers = { authorization: 'Bearer test-token', 'idempotency-key': 'evt-1' }
+const headers = { authorization: 'Bearer ' + TOKEN, 'idempotency-key': 'evt-1' }
 
-function fakeDb({ user = 'user-a', role = 'agent' } = {}) {
+function fakeDb({ user = USER, role = 'agent' } = {}) {
   const calls = { rpc: 0, extract: 0 }
   return {
     calls,
-    auth: { async getUser(token) { return token === 'test-token' && user
+    auth: { async getUser(token) { return token === TOKEN && user
       ? { data: { user: { id: user } }, error: null }
       : { data: null, error: { message: 'invalid' } } } },
     from(table) {
@@ -30,6 +34,7 @@ function fakeDb({ user = 'user-a', role = 'agent' } = {}) {
       }
     },
     async rpc(name, args) {
+      if (name === 'check_backend_active_session') { assert.deepEqual(args,{p_user_id:USER,p_session_id:SESSION}); return {data:true,error:null} }
       assert.equal(name, 'create_qualified_lead')
       assert.equal(args.p_business_id, A)
       calls.rpc++
@@ -93,14 +98,16 @@ test('simultaneous same-key requests converge to one logical lead', async t => {
       eq(k, v) { values[k] = v; return this },
       async maybeSingle() {
         if (table === 'business_memberships') {
-          return { data: values.business_id === A && values.user_id === 'user-a' ? { role: 'agent' } : null, error: null }
+          return { data: values.business_id === A && values.user_id === USER ? { role: 'agent' } : null, error: null }
         }
         if (table === 'qualification_assessments') return { data: { policy_version: 1, required_fields: ['budget', 'timeline'], missing_fields: ['budget','timeline'], completeness_score: 0, next_action: 'ask_budget', qualification_decision: 'pending' }, error: null }
         return { data: null, error: null }
       }
     }
   }
-  db.rpc = async (_name, args) => {
+  db.rpc = async (name, args) => {
+    if (name === 'check_backend_active_session') { assert.deepEqual(args,{p_user_id:USER,p_session_id:SESSION}); return {data:true,error:null} }
+      
     const key = args.p_business_id + ':' + args.p_event_key
     await new Promise(resolve => setTimeout(resolve, 5))
     if (!stored.has(key)) {
@@ -149,7 +156,7 @@ test('RBAC qualification matrix: owner, admin, agent permitted; viewer and unkno
 })
 
 test('RBAC ignores a client-supplied user ID and uses the verified session', async t => {
-  const db = fakeDb({ user: 'user-a', role: 'owner' })
+  const db = fakeDb({ user: USER, role: 'owner' })
   const app = buildApp({ db, env: { NODE_ENV: 'test' }, extract: async () => ({}) })
   t.after(() => app.close())
   const response = await app.inject({

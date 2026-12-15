@@ -1,3 +1,4 @@
+import { verifyActiveSession } from './src/services/activeSession.js'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import 'dotenv/config'
@@ -81,12 +82,8 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
       }
     }
   }, async (request, reply) => {
-    const bearer = request.headers.authorization
-    if (!bearer?.startsWith('Bearer ') || !bearer.slice(7).trim()) {
-      return reply.code(401).send({ error: 'Unauthorized' })
-    }
-    const { data: auth, error: authError } = await db.auth.getUser(bearer.slice(7))
-    if (authError || !auth?.user?.id) return reply.code(401).send({ error: 'Unauthorized' })
+    const auth = await verifyActiveSession(db, request.headers.authorization)
+    if (auth.status !== 200) return reply.code(auth.status).send({ error: auth.status === 401 ? 'Unauthorized' : 'Authentication unavailable' })
     const { business_id: businessId, name, phone, message } = request.body
     const { data: membership, error: membershipError } = await db.from('business_memberships')
       .select('role').eq('business_id', businessId).eq('user_id', auth.user.id).maybeSingle()
@@ -131,11 +128,8 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
           'idempotency-key': { type: 'string', minLength: 1, maxLength: 200 } } }
     }
   }, async (request, reply) => {
-    const bearer = request.headers.authorization
-    if (!bearer?.startsWith('Bearer ') || !bearer.slice(7).trim())
-      return reply.code(401).send({ error: 'Unauthorized' })
-    const { data: auth, error: authError } = await db.auth.getUser(bearer.slice(7))
-    if (authError || !auth?.user?.id) return reply.code(401).send({ error: 'Unauthorized' })
+    const auth = await verifyActiveSession(db, request.headers.authorization)
+    if (auth.status !== 200) return reply.code(auth.status).send({ error: auth.status === 401 ? 'Unauthorized' : 'Authentication unavailable' })
     const businessId = request.body.business_id
     const { data: membership, error: membershipError } = await db.from('business_memberships')
       .select('role').eq('business_id', businessId).eq('user_id', auth.user.id).maybeSingle()
@@ -185,12 +179,8 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
       }
     }
   }, async (request, reply) => {
-    const bearer = request.headers.authorization
-    if (!bearer?.startsWith('Bearer ') || !bearer.slice(7).trim()) {
-      return reply.code(401).send({ error: 'Unauthorized' })
-    }
-    const { data: auth, error: authError } = await db.auth.getUser(bearer.slice(7))
-    if (authError || !auth?.user?.id) return reply.code(401).send({ error: 'Unauthorized' })
+    const auth = await verifyActiveSession(db, request.headers.authorization)
+    if (auth.status !== 200) return reply.code(auth.status).send({ error: auth.status === 401 ? 'Unauthorized' : 'Authentication unavailable' })
 
     const { business_id: businessId, message } = request.body
     const leadId = request.params.leadId

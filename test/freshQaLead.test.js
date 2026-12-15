@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildApp } from '../server.js'
+const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const SESSION = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const TOKEN = 'e30.' + Buffer.from(JSON.stringify({sub:USER,session_id:SESSION,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url') + '.mock'
+
 
 const BUSINESS = '11111111-1111-4111-8111-111111111111'
 const LEAD = '22222222-2222-4222-8222-222222222222'
@@ -10,8 +14,8 @@ function fakeDb(role = 'owner') {
   return {
     get extracts() { return extracts },
     get writes() { return writes },
-    auth: { getUser: async token => token === 'valid' ?
-      { data: { user: { id: 'user-1' } }, error: null } :
+    auth: { getUser: async token => token === TOKEN ?
+      { data: { user: { id: USER } }, error: null } :
       { data: null, error: { message: 'Invalid token' } } },
     from: table => ({
       select: () => ({
@@ -22,16 +26,18 @@ function fakeDb(role = 'owner') {
         })
       })
     }),
-    rpc: async (fn, args) => {
+    rpc: async (name, args) => {
+      if (name === 'check_backend_active_session') { assert.deepEqual(args,{p_user_id:USER,p_session_id:SESSION}); return {data:true,error:null} }
+      
       writes++
-      assert.equal(fn, 'create_qualified_lead')
+      assert.equal(name, 'create_qualified_lead')
       assert.equal(args.p_budget, null)
       assert.equal(args.p_timeline, null)
       return { data: [{ out_lead_id: LEAD, out_duplicate: false }], error: null }
     }
   }
 }
-function request(app, token = 'valid') {
+function request(app, token = TOKEN) {
   return app.inject({ method: 'POST', url: '/v1/leads/qa-fresh',
     headers: { authorization: 'Bearer ' + token, 'idempotency-key': 'qa-fresh-test-key' },
     payload: { business_id: BUSINESS } })

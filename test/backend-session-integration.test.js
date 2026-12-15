@@ -1,15 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile, writeFile, unlink } from 'node:fs/promises'
-import { randomUUID, createHash } from 'node:crypto'
-const root = new URL('../', import.meta.url)
-const candidate = JSON.parse(await readFile(new URL('supabase/drafts/backend-session-integration.json',root),'utf8'))
-const original = await readFile(new URL('server.js',root))
-assert.equal(createHash('sha1').update('blob '+original.length+'\0').update(original).digest('hex'),candidate.baseServerBlob)
-const temporary = new URL('.session-candidate-'+randomUUID()+'.mjs',root)
-await writeFile(temporary,candidate.source,{flag:'wx'})
-let buildApp
-try { ({buildApp}=await import(temporary.href)) } finally { await unlink(temporary) }
+import { buildApp } from '../server.js'
 const user='11111111-1111-4111-8111-111111111111'
 const session='22222222-2222-4222-8222-222222222222'
 const business='33333333-3333-4333-8333-333333333333'
