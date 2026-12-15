@@ -24,3 +24,27 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://rrpglnllrdvculbslxnn.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
+      - name: Compile staged PRD-SEC-008 frontend integration
+        working-directory: .
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          import {createHash} from 'node:crypto'
+          const drafts='supabase/drafts/'
+          const entries=[...JSON.parse(readFileSync(drafts+'frontend-session-integration.json','utf8')),JSON.parse(readFileSync(drafts+'frontend-session-middleware.json','utf8'))]
+          if(entries.length!==10) throw Error('Unexpected integration scope')
+          for(const entry of entries){
+            if(!entry.path.startsWith('web/') || entry.path.includes('..')) throw Error('Invalid path')
+            const original=readFileSync(entry.path)
+            const hash=createHash('sha1').update('blob '+original.length+'\0').update(original).digest('hex')
+            if(hash!==entry.baseBlob) throw Error('Stale candidate: '+entry.path)
+            writeFileSync(entry.path,entry.source)
+          }
+          writeFileSync('web/lib/supabase/active-session.ts',readFileSync(drafts+'frontend-active-session.ts'))
+          JS
+          cd web
+          npm run lint
+          npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://rrpglnllrdvculbslxnn.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
