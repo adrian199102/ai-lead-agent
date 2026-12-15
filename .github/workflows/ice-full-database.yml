@@ -1432,5 +1432,28 @@ jobs:
             exception when insufficient_privilege then null;
             end;
           end $rpc_test$;
+          select public.set_business_qualification_rules('82000000-0000-0000-0000-000000000001',array['budget']::text[]);
+          select public.save_business_knowledge('82000000-0000-0000-0000-000000000001',null,'faq','Session QA','QA',false);
+          select * from public.list_ice_monitoring('82000000-0000-0000-0000-000000000001');
+          select * from public.list_sales_decision_monitoring('82000000-0000-0000-0000-000000000001');
+          select * from public.sales_outcome_metrics('82000000-0000-0000-0000-000000000001');
+          reset role;
+          insert into public.businesses(id,name) values ('82000000-0000-0000-0000-000000000002','Other session QA');
+          insert into public.business_memberships(business_id,user_id,role) values ('82000000-0000-0000-0000-000000000002','80000000-0000-0000-0000-000000000002','owner');
+          set local role authenticated;
+          do $expanded$ begin
+            if exists(select 1 from public.businesses where id='82000000-0000-0000-0000-000000000002') then raise exception 'Cross tenant RLS read'; end if;
+            begin
+              perform public.set_business_currency('82000000-0000-0000-0000-000000000002','USD');
+              raise exception 'Cross tenant currency write';
+            exception when insufficient_privilege then null;
+            end;
+          end $expanded$;
+          reset role;
+          set local role service_role;
+          do $expanded$ begin
+            if (select count(*) from public.businesses where id in ('82000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000002')) <> 2 then raise exception 'Service role RLS regression'; end if;
+          end $expanded$;
+          reset role;
           rollback;
           SQL
