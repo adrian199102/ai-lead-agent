@@ -48,3 +48,29 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://rrpglnllrdvculbslxnn.supabase.co
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
+      - name: PRD-SEC-008 frontend session guard runtime regression
+        working-directory: .
+        run: |
+          node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {verifyCurrentActiveSession} from './supabase/drafts/frontend-active-session.ts'
+          const user={id:'qa-user'}
+          for(const [auth,probe,expected,calls] of [
+            [{data:{user},error:null},{data:true,error:null},200,1],
+            [{data:{user},error:null},{data:false,error:null},401,1],
+            [{data:{user:null},error:null},null,401,0],
+            [{data:{user},error:{message:'invalid token'}},null,401,0],
+            [{data:{user},error:null},{data:null,error:null},503,1],
+            [{data:{user},error:null},{data:true,error:{message:'unavailable'}},503,1],
+            [{data:{user},error:null},new Error('network'),503,1],
+            [new Error('network'),null,503,0]
+          ]){
+            let count=0
+            const db={auth:{getUser:async()=>{if(auth instanceof Error)throw auth;return auth}},rpc:async(name)=>{count++;assert.equal(name,'check_current_active_session');if(probe instanceof Error)throw probe;return probe}}
+            const result=await verifyCurrentActiveSession(db)
+            assert.equal(result.status,expected)
+            assert.equal(result.user,expected===200?user:null)
+            assert.equal(count,calls)
+          }
+          console.log('8 frontend session guard runtime cases passed')
+          JS
