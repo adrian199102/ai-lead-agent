@@ -34,6 +34,7 @@ try {
  check('SES-LIVE-007',! (deniedRpc.status>=200&&deniedRpc.status<300)&&deniedRpc.data?.code==='28000',deniedRpc.status)
  const res=await fetch(new URL('/v1/leads/qualify',api),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','idempotency-key':run,'x-vercel-protection-bypass':e.QA_VERCEL_BYPASS},body:JSON.stringify({business_id:id,name:run,message:'Synthetic revoked session QA'}),redirect:'error',signal:AbortSignal.timeout(30000)})
  const body=await res.json()
+ results.push({id:'SES-LIVE-008-diagnostic',status:res.status,applicationErrorMatches:body.error==='Unauthorized',hasErrorField:Object.hasOwn(body,'error'),hasMessageField:Object.hasOwn(body,'message'),vercelMitigated:res.headers.has('x-vercel-mitigated'),contentTypeJson:res.headers.get('content-type')?.includes('application/json')===true})
  check('SES-LIVE-008',res.status===401&&body.error==='Unauthorized',res.status)
 } catch {process.exitCode=1;results.push({note:'Stopped on first failed assertion or setup error. Do not retry writes blindly.'})}
 finally {if(c)try{await c.auth.signOut({scope:'local'})}catch{};console.log(JSON.stringify({run,results},null,2))}
