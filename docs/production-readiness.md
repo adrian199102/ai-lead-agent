@@ -49,3 +49,10 @@ User-provided terminal evidence: qa-session-2ceea156-7f00-418e-a7a3-0fb25fac4b11
 ### PRD-SEC-008 global session acceptance — 2026-12-15
 
 User terminal evidence run qa-global-session-cb6935a2-6dd7-420a-b719-9cfcf99d1858: all 12 assertions passed (SES-LIVE-001–008 repeated with global signout and SES-GLOBAL-001–004). Two distinct sessions established, second active before signout and inactive afterward; both backend token replays denied with application HTTP 401. Password-reset replay and independent persistence verification remain pending. Production activation on hold.
+
+
+### PRD-SEC-008 password recovery UAT — 2026-12-15
+- Dedicated isolated QA Password Recovery workspace and owner account used. Existing owner account untouched.
+- SES-RESET-001–004, 005A/B, 006–008 passed (user browser evidence and hosted session count verification: two original sessions before reset, zero active and zero original session rows after reset).
+- DEF-SES-005 diagnostic commit b30060b727ef1ad16186f8a20289cc68ca415efe: four CI workflows passed; runtime origin_mismatch confirmed on immutable preview URL. Recovery email and reset succeeded via stable preview workflow per user. No origin security relaxation or configuration edit performed.
+- SES-RESET-005 direct original JWT replay after password recovery remains pending; browser rejection and prior local/global replay tests do not substitute. Original JWTs were not captured in browser UAT. Production remains on hold.
