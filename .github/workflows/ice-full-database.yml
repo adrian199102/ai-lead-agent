@@ -1341,7 +1341,7 @@ jobs:
           begin;
           create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz);
           create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
-          \i supabase/drafts/active_session_validation.sql
+          \i supabase/drafts/prd_sec_008_active_session_enforcement.sql
           insert into auth.users(id,email) values ('80000000-0000-0000-0000-000000000001','session-a@example.invalid'),('80000000-0000-0000-0000-000000000002','session-b@example.invalid');
           insert into auth.sessions values
           ('81000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001',null),
@@ -1386,7 +1386,6 @@ jobs:
             if private.has_active_user_session() is distinct from false or public.check_current_active_session() is distinct from false then raise exception 'Deleted session accepted'; end if;
           end $$;
           reset role;
-          \i supabase/drafts/active_session_rls.sql
           insert into public.businesses(id,name) values ('82000000-0000-0000-0000-000000000001','Session RLS QA');
           insert into public.business_memberships(business_id,user_id,role) values ('82000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001','owner');
           insert into auth.sessions values ('81000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001',null);
@@ -1407,7 +1406,6 @@ jobs:
             if exists(select 1 from public.businesses where id='82000000-0000-0000-0000-000000000001') then raise exception 'Revoked session read allowed'; end if;
           end $rls_test$;
           reset role;
-          \i supabase/drafts/active_session_rpc.sql
           set local role authenticated;
           do $rpc_test$ declare stmt text; begin
             foreach stmt in array array['select public.accept_workspace_invitation(null)','select public.create_business_workspace(''Revoked QA'')','select public.invite_workspace_member(null,null,null)','select public.list_business_knowledge(null)','select public.list_ice_monitoring(null)','select public.list_sales_decision_monitoring(null)','select public.list_workspace_members(null)','select public.manage_human_follow_up(null,null,null)','select public.record_sales_outcome(null,null,null,null,null)','select public.remove_workspace_member(null,null)','select public.sales_outcome_metrics(null)','select public.save_business_knowledge(null,null,null,null,null,null)','select public.set_business_currency(null,null)','select public.set_business_qualification_rules(null,null)','select public.submit_qualification_review(null,null,null)','select public.update_workspace_member_role(null,null,null)'] loop
