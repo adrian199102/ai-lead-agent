@@ -37,7 +37,7 @@ jobs:
             if(!entry.path.startsWith('web/') || entry.path.includes('..')) throw Error('Invalid path')
             const original=readFileSync(entry.path)
             const hash=createHash('sha1').update('blob '+original.length+'\0').update(original).digest('hex')
-            if(hash!==entry.baseBlob) throw Error('Stale candidate: '+entry.path)
+            if(hash!==entry.baseBlob && original.toString('utf8')!==entry.source) throw Error('Stale candidate: '+entry.path)
             writeFileSync(entry.path,entry.source)
           }
           writeFileSync('web/lib/supabase/active-session.ts',readFileSync(drafts+'frontend-active-session.ts'))

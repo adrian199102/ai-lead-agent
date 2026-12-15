@@ -1,3 +1,4 @@
+import { verifyCurrentActiveSession } from '@/lib/supabase/active-session'
 import { NextRequest, NextResponse } from 'next/server'
 import { serverClient } from '@/lib/supabase/server'
 export const dynamic = 'force-dynamic'
@@ -5,8 +6,12 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function POST(request:NextRequest) {
  const supabase=await serverClient()
- const {data:{user}}=await supabase.auth.getUser()
- if(!user) return NextResponse.json({error:'Unauthorized'},{status:401})
+ const active = await verifyCurrentActiveSession(supabase)
+ if (active.status !== 200) {
+   const message = active.status === 401 ? 'Unauthorized' : 'Authentication unavailable'
+   return NextResponse.json({ error: message }, { status: active.status })
+ }
+ const user = active.user
  let body:{business_id?:string;lead_id?:string;action?:string;note?:string;approved?:boolean}
  try {body=await request.json()}catch{return NextResponse.json({error:'Invalid JSON'},{status:400})}
  if(!UUID.test(body.business_id||'')||!UUID.test(body.lead_id||'')||

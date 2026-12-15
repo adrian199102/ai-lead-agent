@@ -1,3 +1,4 @@
+import { verifyCurrentActiveSession } from '@/lib/supabase/active-session'
 import { NextRequest } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { serverClient } from '@/lib/supabase/server'
@@ -17,8 +18,12 @@ export async function POST(request:NextRequest){
  if(typeof businessId!=='string'||typeof targetId!=='string'||!uuid.test(businessId)||!uuid.test(targetId))return fail('Invalid request',400)
  try{
   const session=await serverClient()
-  const {data:{user},error:authError}=await session.auth.getUser()
-  if(authError||!user)return fail('Unauthorized',401)
+  const active = await verifyCurrentActiveSession(session)
+  if (active.status !== 200) {
+    const message = active.status === 401 ? 'Unauthorized' : 'Authentication unavailable'
+    return fail(message, active.status)
+  }
+  const user = active.user
   const admin=adminClient()
   const {data,error}=await admin.rpc('authorize_workspace_password_reset',{p_business_id:businessId,p_requester_id:user.id,p_target_id:targetId})
   if(error)return fail(error.code==='42501'?'Forbidden':error.code==='P0001'?'Please retry later':'Recovery unavailable',error.code==='42501'?403:error.code==='P0001'?429:503)

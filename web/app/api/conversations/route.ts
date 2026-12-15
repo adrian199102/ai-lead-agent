@@ -1,3 +1,4 @@
+import { verifyCurrentActiveSession } from '@/lib/supabase/active-session'
 import { NextRequest, NextResponse } from 'next/server'
 import { serverClient } from '@/lib/supabase/server'
 
@@ -8,8 +9,12 @@ const API_URL = process.env.AI_LEAD_AGENT_API_URL || 'https://ai-lead-agent-msmo
 
 async function authorize(businessId: string, leadId: string) {
   const supabase = await serverClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+  const active = await verifyCurrentActiveSession(supabase)
+  if (active.status !== 200) {
+    const message = active.status === 401 ? 'Unauthorized' : 'Authentication unavailable'
+    return { error: NextResponse.json({ error: message }, { status: active.status }) }
+  }
+  const user = active.user
   if (!UUID.test(businessId) || !UUID.test(leadId)) return { error: NextResponse.json({ error: 'Invalid identifiers' }, { status: 400 }) }
   const { data: membership, error: memberError } = await supabase.from('business_memberships').select('role').eq('business_id',businessId).eq('user_id',user.id).maybeSingle()
   if (memberError) return { error: NextResponse.json({ error: 'Membership check unavailable' }, { status: 503 }) }
