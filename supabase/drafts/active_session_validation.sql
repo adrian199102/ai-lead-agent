@@ -38,3 +38,16 @@ as $$
 $$;
 revoke all on function public.check_backend_active_session(uuid,uuid) from public, anon, authenticated, service_role;
 grant execute on function public.check_backend_active_session(uuid,uuid) to service_role;
+
+-- Authenticated frontend probe: no caller-supplied identity or session ID.
+create or replace function public.check_current_active_session()
+returns boolean
+language sql
+stable
+security invoker
+set search_path = ''
+as $session_probe$
+  select private.has_active_user_session();
+$session_probe$;
+revoke all on function public.check_current_active_session() from public, anon, authenticated, service_role;
+grant execute on function public.check_current_active_session() to authenticated;
