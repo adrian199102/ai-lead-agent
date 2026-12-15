@@ -1450,6 +1450,8 @@ jobs:
             end;
           end $expanded$;
           reset role;
+          -- Test RLS bypass independently of table ACLs in the disposable fixture.
+          grant select on public.businesses to service_role;
           set local role service_role;
           do $expanded$ begin
             if (select count(*) from public.businesses where id in ('82000000-0000-0000-0000-000000000001','82000000-0000-0000-0000-000000000002')) <> 2 then raise exception 'Service role RLS regression'; end if;
