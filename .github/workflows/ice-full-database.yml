@@ -1349,19 +1349,20 @@ jobs:
           ('81000000-0000-0000-0000-000000000003','80000000-0000-0000-0000-000000000001',now()-interval '1 minute');
           do $$ begin
             if has_function_privilege('anon','private.has_active_user_session()','EXECUTE') or has_function_privilege('service_role','private.has_active_user_session()','EXECUTE') then raise exception 'Unexpected execute grant'; end if;
+            if has_function_privilege('anon','public.check_current_active_session()','EXECUTE') or has_function_privilege('service_role','public.check_current_active_session()','EXECUTE') then raise exception 'Frontend probe exposed'; end if;
             if has_table_privilege('authenticated','auth.sessions','SELECT') then raise exception 'Session table exposed'; end if;
           end $$;
           set local role authenticated;
           set local request.jwt.claim.sub='80000000-0000-0000-0000-000000000001';
           do $$ declare sid text; begin
             perform set_config('request.jwt.claims','{"session_id":"81000000-0000-0000-0000-000000000001"}',true);
-            if private.has_active_user_session() is distinct from true then raise exception 'Active session rejected'; end if;
+            if private.has_active_user_session() is distinct from true or public.check_current_active_session() is distinct from true then raise exception 'Active session rejected'; end if;
             foreach sid in array array['81000000-0000-0000-0000-000000000002','81000000-0000-0000-0000-000000000003','81000000-0000-0000-0000-000000000004','malformed',''] loop
               perform set_config('request.jwt.claims',jsonb_build_object('session_id',sid)::text,true);
-              if private.has_active_user_session() is distinct from false then raise exception 'Invalid session accepted'; end if;
+              if private.has_active_user_session() is distinct from false or public.check_current_active_session() is distinct from false then raise exception 'Invalid session accepted'; end if;
             end loop;
             perform set_config('request.jwt.claims','{}',true);
-            if private.has_active_user_session() is distinct from false then raise exception 'Missing claim accepted'; end if;
+            if private.has_active_user_session() is distinct from false or public.check_current_active_session() is distinct from false then raise exception 'Missing claim accepted'; end if;
           end $$;
           reset role;
           do $session_test$ begin
@@ -1382,7 +1383,7 @@ jobs:
           set local role authenticated;
           set local request.jwt.claims='{"session_id":"81000000-0000-0000-0000-000000000001"}';
           do $$ begin
-            if private.has_active_user_session() is distinct from false then raise exception 'Deleted session accepted'; end if;
+            if private.has_active_user_session() is distinct from false or public.check_current_active_session() is distinct from false then raise exception 'Deleted session accepted'; end if;
           end $$;
           rollback;
           SQL
