@@ -44,3 +44,8 @@ User confirmed SES-UAT-001 through SES-UAT-008 all pass (8/8). SES-UAT-005 uses 
 ### PRD-SEC-008 live acceptance — 2026-12-15
 
 User-provided terminal evidence: qa-session-2ceea156-7f00-418e-a7a3-0fb25fac4b11, SES-LIVE-001–008 all pass. Active probe/read/RPC 200; local sign-out succeeds; revoked probe false (200), RLS empty (200), RPC denied (403), backend denied (401) with exact application error. DEF-SES-004 resolved after replacing revoked automation bypass; no application security changes. Global sign-out, password-reset replay and independent persistence verification remain pending. Production hold unchanged.
+
+
+### PRD-SEC-008 global session acceptance — 2026-12-15
+
+User terminal evidence run qa-global-session-cb6935a2-6dd7-420a-b719-9cfcf99d1858: all 12 assertions passed (SES-LIVE-001–008 repeated with global signout and SES-GLOBAL-001–004). Two distinct sessions established, second active before signout and inactive afterward; both backend token replays denied with application HTTP 401. Password-reset replay and independent persistence verification remain pending. Production activation on hold.
