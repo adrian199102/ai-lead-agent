@@ -1341,7 +1341,7 @@ jobs:
           begin;
           create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz);
           create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
-          \i supabase/drafts/prd_sec_008_active_session_enforcement.sql
+          \i supabase/migrations/20261215115943_prd_sec_008_active_session_enforcement.sql
           insert into auth.users(id,email) values ('80000000-0000-0000-0000-000000000001','session-a@example.invalid'),('80000000-0000-0000-0000-000000000002','session-b@example.invalid');
           insert into auth.sessions values
           ('81000000-0000-0000-0000-000000000001','80000000-0000-0000-0000-000000000001',null),
