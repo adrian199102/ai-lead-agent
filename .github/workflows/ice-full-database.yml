@@ -1457,3 +1457,34 @@ jobs:
           reset role;
           rollback;
           SQL
+
+      - name: PRD-SEC-010 actual persistence integration
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz);
+          create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
+          \i supabase/migrations/20261215115943_prd_sec_008_active_session_enforcement.sql
+          \i supabase/drafts/prd_sec_010_api_extraction_enforcement.sql
+          do $qa$
+          declare b uuid; u uuid:=gen_random_uuid(); s uuid:=gen_random_uuid(); l uuid; replay uuid; dup boolean; h text:=repeat('a',64); m uuid; m2 uuid;
+          begin
+            insert into public.businesses(name) values('SEC010 full persistence QA') returning id into b;
+            insert into auth.users(id,email) values(u,u::text||'@example.invalid');
+            insert into auth.sessions values(s,u,null);
+            insert into public.business_memberships(business_id,user_id,role) values(b,u,'owner');
+            if public.reserve_api_extraction(b,u,s,'qualify','full-qualify',h,null) is distinct from 'reserved' then raise exception 'qualification admission'; end if;
+            select out_lead_id,out_duplicate into strict l,dup from public.create_qualified_lead_authorized(u,s,b,'full-qualify',h,'Synthetic QA',null,'Budget 100000 next month','100000','next month');
+            if l is null or dup is distinct from false then raise exception 'qualification persistence'; end if;
+            select out_lead_id,out_duplicate into strict replay,dup from public.create_qualified_lead_authorized(u,s,b,'full-qualify',h,'Synthetic QA',null,'Budget 100000 next month','100000','next month');
+            if replay is distinct from l or dup is distinct from true then raise exception 'qualification replay'; end if;
+            if public.reserve_api_extraction(b,u,s,'inbound','full-inbound',h,l) is distinct from 'reserved' then raise exception 'inbound admission'; end if;
+            select out_message_id,out_duplicate into strict m,dup from public.append_assess_and_reply_inbound_message_authorized(u,s,b,l,'full-inbound',h,'Please follow up','100000','next month');
+            if m is null or dup is distinct from false then raise exception 'inbound persistence'; end if;
+            select out_message_id,out_duplicate into strict m2,dup from public.append_assess_and_reply_inbound_message_authorized(u,s,b,l,'full-inbound',h,'Please follow up','100000','next month');
+            if m2 is distinct from m or dup is distinct from true then raise exception 'inbound replay'; end if;
+            if (select count(*) from public.leads where business_id=b)<>1 or (select count(*) from public.inbound_events where business_id=b)<>1 or (select count(*) from public.lead_message_events where business_id=b)<>1 then raise exception 'duplicate persistence'; end if;
+            if public.inspect_api_extraction(b,'qualify','full-qualify') is distinct from 'completed' or public.inspect_api_extraction(b,'inbound','full-inbound') is distinct from 'completed' then raise exception 'reconciliation'; end if;
+          end $qa$;
+          rollback;
+          SQL
