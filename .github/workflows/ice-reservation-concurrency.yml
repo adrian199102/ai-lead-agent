@@ -115,3 +115,46 @@ jobs:
           wait "$a"
           [[ $(q "select count(*) from conversation_turns where business_id='$b2' and status='processing'") == 1 ]]
           echo "Reservation, suspension and tenant independence races passed"
+
+      - name: Test API extraction reservation races
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create schema private;
+          create table public.business_memberships(business_id uuid,user_id uuid,role text);
+          create table public.leads(id uuid primary key,business_id uuid);
+          create table public.inbound_events(business_id uuid,event_key text,payload_hash text,lead_id uuid);
+          create table public.lead_message_events(business_id uuid,event_key text,payload_hash text,lead_id uuid);
+          create function public.check_backend_active_session(uuid,uuid) returns boolean language sql as 'select $2 = ''bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb''::uuid';
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/api_extraction_reservation.sql
+          a=10000000-0000-0000-0000-000000000001
+          b=10000000-0000-0000-0000-000000000002
+          u=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+          s=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+          h=$(printf 'a%.0s' {1..64})
+          j=$(printf 'b%.0s' {1..64})
+          q "insert into business_memberships values('$a','$u','owner'),('$b','$u','agent')"
+          call(){ q "set role service_role; select public.reserve_api_extraction('$1','$u','$s','qualify','$2','$3',null)"; }
+          for i in {1..10}; do call "$a" race-key "$h" > "/tmp/api-race-$i" & done
+          wait
+          [[ $(grep -hxc reserved /tmp/api-race-{1..10} | awk '{s+=$1} END{print s}') == 1 ]]
+          [[ $(grep -hxc busy /tmp/api-race-{1..10} | awk '{s+=$1} END{print s}') == 9 ]]
+          [[ $(call "$a" race-key "$j") == conflict ]]
+          [[ $(call "$b" race-key "$h") == reserved ]]
+          [[ $(q "select public.reserve_api_extraction('$a','$u','$u','qualify','invalid-session','$h',null)") == unauthorized ]]
+          q "update business_memberships set role='viewer' where business_id='$a'"
+          [[ $(call "$a" denied "$h") == forbidden ]]
+          q "update business_memberships set role='owner' where business_id='$a'"
+          [[ $(q "select public.reserve_api_extraction('$a','$u','$s','inbound','missing-lead','$h','$u')") == not_found ]]
+          q "update private.api_extraction_reservations set admitted_at=now()-interval '3 minutes' where business_id='$a'"
+          [[ $(call "$a" race-key "$h") == uncertain ]]
+          q "insert into inbound_events values('$a','race-key','$h','$u')"
+          [[ $(call "$a" race-key "$h") == completed ]]
+          [[ $(q "select count(*) from private.api_extraction_reservations") == 2 ]]
+          [[ $(q "select has_function_privilege('authenticated','public.reserve_api_extraction(uuid,uuid,uuid,text,text,text,uuid)','execute')") == f ]]
+          [[ $(q "select has_function_privilege('anon','public.reserve_api_extraction(uuid,uuid,uuid,text,text,text,uuid)','execute')") == f ]]
+          [[ $(q "select has_table_privilege('authenticated','private.api_extraction_reservations','select')") == f ]]
+          echo "API extraction reservation race and access assertions passed"
