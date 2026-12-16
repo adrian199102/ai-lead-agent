@@ -35,7 +35,8 @@ function fakeDb({ user = USER, role = 'agent' } = {}) {
     },
     async rpc(name, args) {
       if (name === 'check_backend_active_session') { assert.deepEqual(args,{p_user_id:USER,p_session_id:SESSION}); return {data:true,error:null} }
-      assert.equal(name, 'create_qualified_lead')
+      if (name === 'reserve_api_extraction') return {data:'reserved',error:null}
+      assert.equal(name, 'create_qualified_lead_authorized')
       assert.equal(args.p_business_id, A)
       calls.rpc++
       return { data: [{ out_lead_id: B, out_duplicate: false }], error: null }
@@ -87,10 +88,11 @@ test('authorized tenant agent can qualify a lead', async t => {
 })
 
 
-test('DEF-CON-001 baseline: simultaneous requests converge to one lead but duplicate extraction', async t => {
+test('DEF-CON-001 regression: simultaneous requests admit one extraction', async t => {
   const db = fakeDb()
   const stored = new Map()
   let writes = 0
+  let admitted = false
   let extractions = 0
   db.from = table => {
     const values = {}
@@ -109,6 +111,8 @@ test('DEF-CON-001 baseline: simultaneous requests converge to one lead but dupli
   db.rpc = async (name, args) => {
     if (name === 'check_backend_active_session') { assert.deepEqual(args,{p_user_id:USER,p_session_id:SESSION}); return {data:true,error:null} }
       
+    if(name==='reserve_api_extraction'){if(admitted)return {data:'busy',error:null};admitted=true;return {data:'reserved',error:null}}
+    assert.equal(name,'create_qualified_lead_authorized')
     const key = args.p_business_id + ':' + args.p_event_key
     await new Promise(resolve => setTimeout(resolve, 5))
     if (!stored.has(key)) {
@@ -124,10 +128,10 @@ test('DEF-CON-001 baseline: simultaneous requests converge to one lead but dupli
     app.inject({ method: 'POST', url: '/v1/leads/qualify', headers, payload })
   ))
   assert.equal(writes, 1)
-  assert.equal(extractions, 10, 'Known DEF-CON-001 baseline: duplicate model admission before persistence')
+  assert.equal(extractions, 1)
   assert.equal(responses.filter(r => r.statusCode === 201).length, 1)
-  assert.equal(responses.filter(r => r.statusCode === 200).length, 9)
-  assert.ok(responses.every(r => r.json().lead_id === B))
+  assert.equal(responses.filter(r => r.statusCode === 409).length, 9)
+  assert.ok(responses.filter(r=>r.statusCode===201).every(r => r.json().lead_id === B))
 })
 
 

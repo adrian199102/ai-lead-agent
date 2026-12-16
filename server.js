@@ -1,3 +1,4 @@
+import { reserveApiExtraction } from './src/services/apiExtractionAdmission.js'
 import { verifyActiveSession } from './src/services/activeSession.js'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
@@ -101,11 +102,28 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
       if (existing.payload_hash !== hash) return reply.code(409).send({ error: 'Idempotency key conflict' })
       return reply.code(200).send({ lead_id: existing.lead_id, duplicate: true })
     }
+    const admission = await reserveApiExtraction(db, {businessId,userId:auth.user.id,sessionId:auth.sessionId,operation:'qualify',eventKey,payloadHash:hash})
+    if (admission.status !== 200) {
+      if (admission.retryAfter) reply.header('Retry-After', String(admission.retryAfter))
+      return reply.code(admission.status).send({error:admission.error})
+    }
+    if (admission.completed) {
+      const replay = await db.from('inbound_events').select('lead_id,payload_hash').eq('business_id',businessId).eq('event_key',eventKey).maybeSingle()
+      if (replay.error || !replay.data || replay.data.payload_hash !== hash) return reply.code(503).send({error:'Request admission unavailable'})
+      return reply.code(200).send({lead_id:replay.data.lead_id,duplicate:true})
+    }
+    if (admission.admitted !== true) return reply.code(503).send({error:'Request admission unavailable'})
     const qualification = await extract(message)
     try {
-      const result = await qualifyNewLead({ businessId, eventKey, name, phone, message, qualification }, db)
+      const authorizedDb = {from: db.from.bind(db), rpc: (rpcName, args) => {
+        if (rpcName !== 'create_qualified_lead') throw new Error('Unexpected persistence RPC')
+        return db.rpc('create_qualified_lead_authorized', {...args,p_user_id:auth.user.id,p_session_id:auth.sessionId})
+      }}
+      const result = await qualifyNewLead({ businessId, eventKey, name, phone, message, qualification }, authorizedDb)
       return reply.code(result.duplicate ? 200 : 201).send(result)
     } catch (error) {
+      if (error.cause?.code === '28000') return reply.code(401).send({error:'Unauthorized'})
+      if (error.cause?.code === '42501') return reply.code(403).send({error:'Forbidden'})
       if (error.cause?.message?.includes('Idempotency key reused')) {
         return reply.code(409).send({ error: 'Idempotency key conflict' })
       }
@@ -201,8 +219,16 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
       return reply.code(409).send({ error: 'Idempotency key conflict' })
     }
     // Never overwrite previously known budget/timeline with an absent extraction.
-    const qualification = existing ? { budget: null, timeline: null } : await extract(message)
-    const { data, error } = await db.rpc('append_assess_and_reply_inbound_message', {
+    const admission = await reserveApiExtraction(db, {businessId,userId:auth.user.id,sessionId:auth.sessionId,operation:'inbound',eventKey,payloadHash:hash,leadId})
+    if (admission.status !== 200) {
+      if (admission.retryAfter) reply.header('Retry-After', String(admission.retryAfter))
+      return reply.code(admission.status).send({error:admission.error})
+    }
+    if (admission.admitted !== true && admission.completed !== true) return reply.code(503).send({error:'Request admission unavailable'})
+    const qualification = admission.completed ? { budget: null, timeline: null } : await extract(message)
+    const { data, error } = await db.rpc('append_assess_and_reply_inbound_message_authorized', {
+      p_user_id: auth.user.id,
+      p_session_id: auth.sessionId,
       p_business_id: businessId,
       p_lead_id: leadId,
       p_event_key: eventKey,
@@ -212,6 +238,8 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
       p_timeline: qualification.timeline ?? null
     })
     if (error) {
+      if (error.code === '28000') return reply.code(401).send({error:'Unauthorized'})
+      if (error.code === '42501') return reply.code(403).send({error:'Forbidden'})
       if (error.code === '23505') return reply.code(409).send({ error: 'Idempotency key conflict' })
       if (error.code === 'P0002') return reply.code(404).send({ error: 'Lead or qualification state not found' })
       if (error.code === '22023') return reply.code(400).send({ error: 'Invalid inbound qualification' })

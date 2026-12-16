@@ -5,23 +5,8 @@ import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 const A='11111111-1111-4111-8111-111111111111', U='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', S='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', L='22222222-2222-4222-8222-222222222222'
-test('staged authenticated qualification admits only one concurrent extraction',async t=>{
- const root=await mkdtemp(join(tmpdir(),'api-admission-'))
- t.after(()=>rm(root,{recursive:true,force:true}))
- const draft=JSON.parse(await readFile('supabase/drafts/api-extraction-integration.json','utf8'))
- for(const [path,entry] of [['server.js',draft.server],['src/services/activeSession.js',draft.activeSession]]){
-  const bytes=await readFile(path)
-  assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),entry.baseBlob)
- }
- // Isolate the staged modules; retain all other source imports through symlinks.
- const {cp}=await import('node:fs/promises')
- await cp('src',join(root,'src'),{recursive:true})
- await symlink(resolve('node_modules'),join(root,'node_modules'),'dir')
- await writeFile(join(root,'package.json'),'{"type":"module"}')
- await writeFile(join(root,'server.js'),draft.server.source)
- await writeFile(join(root,'src/services/activeSession.js'),draft.activeSession.source)
- await writeFile(join(root,'src/services/apiExtractionAdmission.js'),await readFile('supabase/drafts/api-extraction-admission.mjs'))
- const {buildApp}=await import(join(root,'server.js'))
+test('active authenticated qualification admits only one concurrent extraction',async t=>{
+ const {buildApp}=await import('../server.js')
  let reserved=false, extracted=0, persisted=null
  const db={auth:{getUser:async()=>({data:{user:{id:U}},error:null})},from(table){return {select(){return this},eq(){return this},async maybeSingle(){return {data:table==='business_memberships'?{role:'owner'}:table==='inbound_events'?persisted:table==='qualification_assessments'?{policy_version:1,required_fields:['budget','timeline'],missing_fields:[],completeness_score:100,next_action:'review_qualification',qualification_decision:'pending'}:null,error:null}}}},async rpc(name,args){
  if(name==='check_backend_active_session')return {data:true,error:null}
@@ -46,23 +31,8 @@ test('staged authenticated qualification admits only one concurrent extraction',
  assert.equal(extracted,1)
 })
 
-test('staged inbound admission rejects foreign leads and admits only one extraction',async t=>{
- const root=await mkdtemp(join(tmpdir(),'api-admission-'))
- t.after(()=>rm(root,{recursive:true,force:true}))
- const draft=JSON.parse(await readFile('supabase/drafts/api-extraction-integration.json','utf8'))
- for(const [path,entry] of [['server.js',draft.server],['src/services/activeSession.js',draft.activeSession]]){
-  const bytes=await readFile(path)
-  assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),entry.baseBlob)
- }
- // Isolate the staged modules; retain all other source imports through symlinks.
- const {cp}=await import('node:fs/promises')
- await cp('src',join(root,'src'),{recursive:true})
- await symlink(resolve('node_modules'),join(root,'node_modules'),'dir')
- await writeFile(join(root,'package.json'),'{"type":"module"}')
- await writeFile(join(root,'server.js'),draft.server.source)
- await writeFile(join(root,'src/services/activeSession.js'),draft.activeSession.source)
- await writeFile(join(root,'src/services/apiExtractionAdmission.js'),await readFile('supabase/drafts/api-extraction-admission.mjs'))
- const {buildApp}=await import(join(root,'server.js'))
+test('active inbound admission rejects foreign leads and admits only one extraction',async t=>{
+ const {buildApp}=await import('../server.js')
  let reserved=false, extracted=0, persisted=null, foreign=true
  const db={auth:{getUser:async()=>({data:{user:{id:U}},error:null})},from(table){return {select(){return this},eq(){return this},async maybeSingle(){return {data:table==='business_memberships'?{role:'owner'}:table==='inbound_events'?persisted:table==='qualification_assessments'?{policy_version:1,required_fields:['budget','timeline'],missing_fields:[],completeness_score:100,next_action:'review_qualification',qualification_decision:'pending'}:null,error:null}}}},async rpc(name,args){
  if(name==='check_backend_active_session')return {data:true,error:null}
@@ -93,22 +63,7 @@ test('staged inbound admission rejects foreign leads and admits only one extract
 for (const operation of ['qualify','inbound']) {
  for (const [code,status,message] of [['28000',401,'Unauthorized'],['42501',403,'Forbidden']]) {
   test('in-flight '+operation+' persistence rejects '+code,{timeout:10000},async t=>{
- const root=await mkdtemp(join(tmpdir(),'api-admission-'))
- t.after(()=>rm(root,{recursive:true,force:true}))
- const draft=JSON.parse(await readFile('supabase/drafts/api-extraction-integration.json','utf8'))
- for(const [path,entry] of [['server.js',draft.server],['src/services/activeSession.js',draft.activeSession]]){
-  const bytes=await readFile(path)
-  assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),entry.baseBlob)
- }
- // Isolate the staged modules; retain all other source imports through symlinks.
- const {cp}=await import('node:fs/promises')
- await cp('src',join(root,'src'),{recursive:true})
- await symlink(resolve('node_modules'),join(root,'node_modules'),'dir')
- await writeFile(join(root,'package.json'),'{"type":"module"}')
- await writeFile(join(root,'server.js'),draft.server.source)
- await writeFile(join(root,'src/services/activeSession.js'),draft.activeSession.source)
- await writeFile(join(root,'src/services/apiExtractionAdmission.js'),await readFile('supabase/drafts/api-extraction-admission.mjs'))
- const {buildApp}=await import(join(root,'server.js'))
+ const {buildApp}=await import('../server.js')
 
    let revoked=false, extracted=0, writes=0, checks=0
    const db={auth:{getUser:async()=>({data:{user:{id:U}},error:null})},from(table){return {select(){return this},eq(){return this},async maybeSingle(){return {data:table==='business_memberships'?{role:'owner'}:null,error:null}}}},async rpc(name,args){

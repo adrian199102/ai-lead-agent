@@ -16,6 +16,6 @@ export async function verifyActiveSession(db, bearer) {
         !Number.isFinite(claims.exp) || claims.exp <= Date.now() / 1000) return { status: 401 }
     const result = await db.rpc('check_backend_active_session', { p_user_id: claims.sub, p_session_id: claims.session_id })
     if (result.error || typeof result.data !== 'boolean') return { status: 503 }
-    return result.data ? { status: 200, user: data.user } : { status: 401 }
+    return result.data ? { status: 200, user: data.user, sessionId: claims.session_id } : { status: 401 }
   } catch { return { status: 503 } }
 }

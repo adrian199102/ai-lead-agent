@@ -32,6 +32,8 @@ function fakeDb(role = 'owner') {
     }),
     rpc: async (name,args) => {
       if (name === 'check_backend_active_session') { assert.deepEqual(args,{p_user_id:USER,p_session_id:SESSION}); return {data:true,error:null} }
+      if(name==='reserve_api_extraction')return {data:calls?'completed':'reserved',error:null}
+      assert.equal(name,'append_assess_and_reply_inbound_message_authorized')
       calls++
       return { data: [{ out_message_id: MESSAGE, out_duplicate: calls > 1, out_budget: null, out_timeline: 'next month', out_required_fields: ['budget','timeline'], out_missing_fields: ['budget'], out_completeness_score: 50, out_next_action: 'ask_budget', out_qualification_decision: 'pending', out_outbound_message_id: OUTBOUND, out_outbound_reply: 'What is your estimated budget?' }], error: null }
     }
@@ -54,6 +56,7 @@ test('inbound message endpoint authenticates, authorizes and appends', async t =
   assert.equal(replay.statusCode, 200)
   assert.equal(replay.json().duplicate, true)
   assert.equal(db.calls, 2)
+  assert.equal(db.extracts, 1)
   assert.equal(first.json().outbound.message_id, OUTBOUND)
   assert.equal(first.json().outbound.message, 'What is your estimated budget?')
   assert.equal(replay.json().outbound.message_id, OUTBOUND)
