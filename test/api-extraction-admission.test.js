@@ -6,6 +6,7 @@ for(const [data,expected] of [
  ['reserved',{status:200,admitted:true}],
  ['completed',{status:200,admitted:false,completed:true}],
  ['busy',{status:409,error:'Request in progress',retryAfter:2}],
+ ['closed',{status:409,error:'Request closed'}],
  ['uncertain',{status:409,error:'Request requires reconciliation'}],
  ['conflict',{status:409,error:'Idempotency key conflict'}],
  ['unauthorized',{status:401,error:'Unauthorized'}],
