@@ -372,3 +372,26 @@ jobs:
               [[ $(q "select public.inspect_api_extraction('$a','qualify','$mode')") == closed ]]
             fi
           done
+
+      - name: Validate consolidated migration on clean reservation schema
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          drop function public.close_abandoned_api_extraction(uuid,uuid,uuid,text,text,text);
+          drop function public.inspect_api_extraction(uuid,text,text);
+          drop function public.create_qualified_lead_authorized(uuid,uuid,uuid,text,text,text,text,text,text,text);
+          drop function public.append_assess_and_reply_inbound_message_authorized(uuid,uuid,uuid,uuid,text,text,text,text,text);
+          drop function public.reserve_api_extraction(uuid,uuid,uuid,text,text,text,uuid);
+          drop table private.api_extraction_reservations;
+          \i supabase/drafts/prd_sec_010_api_extraction_enforcement.sql
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; h text:=repeat('a',64);
+          begin
+            if public.reserve_api_extraction(a,u,s,'qualify','consolidated-test',h,null) is distinct from 'reserved' then raise exception 'admission'; end if;
+            if public.inspect_api_extraction(a,'qualify','consolidated-test') is distinct from 'busy' then raise exception 'inspection'; end if;
+            if not exists(select 1 from public.create_qualified_lead_authorized(u,s,a,'consolidated-test',h,null,null,'test',null,null)) then raise exception 'persistence'; end if;
+            if public.inspect_api_extraction(a,'qualify','consolidated-test') is distinct from 'completed' then raise exception 'completion'; end if;
+            if public.close_abandoned_api_extraction(a,u,s,'qualify','consolidated-test','abandoned') is distinct from 'persisted' then raise exception 'closure'; end if;
+          end $test$;
+          rollback;
+          SQL
