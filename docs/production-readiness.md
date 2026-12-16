@@ -102,3 +102,9 @@ User agreed to retain the QA Password Recovery workspace and normal workspace se
 - Deployment order: validate consolidated candidate and full persistence integration; obtain explicit hosted approval; apply and verify catalog/ACL/advisors; activate staged backend only in preview; run isolated hosted concurrency acceptance. Do not activate production.
 - Rollback: before backend activation, leave additive migration dormant if needed. After activation, stop affected preview traffic before reverting backend; retain reservation records to preserve one-shot admission evidence. Do not drop reservation table or retry uncertain events automatically. Legacy backend rollback reintroduces extraction race; not an acceptable security fix.
 - Outstanding: consolidated CI, real persistence integration, operational closure interface and retention policy, hosted acceptance. No hosted changes authorized or applied.
+
+### SEC010 hosted acceptance gate
+- Full persistence integration commit: 3d0254325a1301d83eb9d140a188832028c47f1d; require all four CI workflows green before hosted approval.
+- Pinned candidate remains 325a00db950b44385c6158c806bbf69fb4d65a20.
+- Hosted acceptance: isolated QA tenants only; verify identical concurrent qualification, conflicting payload, independent tenant keys, unauthorized requests, identical inbound concurrency, missing/foreign lead rejection, abandoned reservation behavior and persisted event counts. Distinguish model admission evidence from actual provider billing. Never log JWTs, passwords or service keys.
+- After migration verify RLS, five service-only RPC ACLs, empty search paths, existing RPC compatibility and advisors. No production promotion. Operational closure interface and retention policy remain release gates.
