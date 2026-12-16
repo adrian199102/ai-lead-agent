@@ -10,6 +10,7 @@ export async function reserveApiExtraction(db, {businessId,userId,sessionId,oper
       case 'reserved': return {status:200,admitted:true}
       case 'completed': return {status:200,admitted:false,completed:true}
       case 'busy': return {status:409,error:'Request in progress',retryAfter:2}
+      case 'closed': return {status:409,error:'Request closed'}
       case 'uncertain': return {status:409,error:'Request requires reconciliation'}
       case 'conflict': return {status:409,error:'Idempotency key conflict'}
       case 'unauthorized': return {status:401,error:'Unauthorized'}
