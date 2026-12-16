@@ -15,6 +15,7 @@ begin
   if h is distinct from r.payload_hash or (p_operation='inbound' and target is distinct from r.lead_id) then return 'conflict'; end if;
   return 'completed';
  end if;
+ if r.closed_at is not null then return 'closed'; end if;
  if r.admitted_at < clock_timestamp()-interval '2 minutes' then return 'uncertain'; end if;
  return 'busy';
 end $$;
