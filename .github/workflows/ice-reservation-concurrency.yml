@@ -169,3 +169,42 @@ jobs:
           [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$j','$u')") == conflict ]]
           [[ $(q "select count(*) from private.api_extraction_reservations") == 3 ]]
           echo "API extraction reservation race and access assertions passed"
+
+      - name: Test transactional API persistence authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create schema auth;
+          create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz);
+          create function public.create_qualified_lead(uuid,text,text,text,text,text,text,text)
+          returns table(out_lead_id uuid,out_duplicate boolean) language sql as $$ select $1,false $$;
+          create function public.append_assess_and_reply_inbound_message(uuid,uuid,text,text,text,text,text)
+          returns table(out_message_id uuid,out_duplicate boolean,out_budget text,out_timeline text,out_required_fields text[],out_missing_fields text[],out_completeness_score integer,out_next_action text,out_qualification_decision text,out_outbound_message_id uuid,out_outbound_reply text)
+          language sql as $$ select $2,false,$6,$7,array[]::text[],array[]::text[],100,'review'::text,'pending'::text,$2,'reply'::text $$;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/api_extraction_authorized_persistence.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; b uuid:='10000000-0000-0000-0000-000000000002'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; h text:=repeat('a',64);
+          begin
+            insert into auth.sessions values(s,u,null);
+            if not exists(select 1 from public.create_qualified_lead_authorized(u,s,a,'race-key',h,null,null,'test',null,null)) then raise exception 'missing authorized result'; end if;
+            if not exists(select 1 from public.append_assess_and_reply_inbound_message_authorized(u,s,b,u,'inbound-key',h,'test',null,null)) then raise exception 'missing inbound result'; end if;
+            begin
+              perform public.create_qualified_lead_authorized(u,s,a,'missing',h,null,null,'test',null,null);
+              raise exception 'missing reservation accepted';
+            exception when insufficient_privilege then null; end;
+            update public.business_memberships set role='viewer' where business_id=a and user_id=u;
+            begin
+              perform public.create_qualified_lead_authorized(u,s,a,'race-key',h,null,null,'test',null,null);
+              raise exception 'demoted actor accepted';
+            exception when insufficient_privilege then null; end;
+            delete from auth.sessions where id=s;
+            begin
+              perform public.append_assess_and_reply_inbound_message_authorized(u,s,b,u,'inbound-key',h,'test',null,null);
+              raise exception 'revoked session accepted';
+            exception when invalid_authorization_specification then null; end;
+            if has_function_privilege('anon','public.create_qualified_lead_authorized(uuid,uuid,uuid,text,text,text,text,text,text,text)','execute') or has_function_privilege('authenticated','public.create_qualified_lead_authorized(uuid,uuid,uuid,text,text,text,text,text,text,text)','execute') then raise exception 'unsafe ACL'; end if;
+          end $test$;
+          SQL
