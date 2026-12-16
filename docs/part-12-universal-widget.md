@@ -1,0 +1,18 @@
+# Part 12 — Universal Widget Integration & Omnichannel Customer Onboarding
+
+Status: planned; Part 11 security and preview acceptance remain prerequisite. Production activation remains on hold.
+
+## Requirements
+- WID-001 Universal asynchronous loader, idempotent initialization, no dependencies on host framework, isolated iframe, accessible launcher and teardown.
+- WID-002 Owner/admin domain allowlist, exact normalized origins, HTTPS, server-enforced frame-ancestors and origin-bound session admission; public hosted link remains separate. Widget ID is public, never a credential.
+- WID-003 Strict postMessage origin/source/schema checks, no secrets in snippet or URLs, tenant isolation, rate limits and existing consent controls.
+- WID-004 Installation wizard: copy snippet, platform-specific instructions, verification and actionable diagnostics, hosted link fallback.
+- WID-005 Responsive mobile layout, keyboard/focus management, screen-reader labels, reduced motion, safe areas, no host CSS interference.
+- WID-006 Test WordPress/WooCommerce, Shopify, Wix, Squarespace, Webflow, static HTML, React/Next.js; document plan restrictions, CSP and sandbox limitations. Never claim universal compatibility without evidence.
+- WID-007 Hosted link and QR for Facebook, Instagram, Messenger, WhatsApp, email and physical stores; native messaging APIs are separate P1 scope, subject to platform permissions.
+- WID-008 Chrome, Edge, Firefox, Safari, iOS Safari, Android Chrome, in-app browsers, third-party cookie blocking, slow/offline network, ad blockers, CSP, repeated initialization and SPA navigation. Graceful fallback to hosted link where embedding is blocked.
+- WID-009 Branding, welcome message, position, live preview; preserve existing ICE qualification and sales controls.
+- WID-010 Installation acceptance: no customer API keys, no backend setup, no console errors on supported fixtures, no duplicate launcher, no cross-tenant data, no host layout shift, no automatic AI invocation on page load.
+- WID-011 Dedicated WordPress plugin and Shopify app distribution after universal loader validation; platform review and plan limitations tracked separately.
+
+No additional LLMs. No production promotion. No guarantee of zero technical issues across arbitrary websites; publish verified compatibility matrix and fallback paths.
