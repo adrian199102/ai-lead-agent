@@ -74,3 +74,22 @@ jobs:
           }
           console.log('8 frontend session guard runtime cases passed')
           JS
+
+      - name: PRD-SEC-009 password form contract regression
+        working-directory: .
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {readFileSync} from 'node:fs'
+          const login=readFileSync('web/components/login-form.tsx','utf8')
+          const reset=readFileSync('web/app/reset-password/page.tsx','utf8')
+          assert.ok(login.includes('minLength={signup ? 12 : undefined}'))
+          assert.ok(login.includes('if (signup && !forgot && password.length < 12)'))
+          assert.ok(login.indexOf('password.length < 12') < login.indexOf('await supabase.auth.signUp'))
+          assert.ok(login.includes('await supabase.auth.signInWithPassword({ email, password })'))
+          assert.ok(login.includes('Use at least 12 characters.'))
+          assert.ok(reset.includes('if(password.length<12)return'))
+          assert.ok(reset.includes('auth.updateUser({password})'))
+          assert.ok(reset.includes("auth.signOut({scope:'global'})"))
+          console.log('8 password form source contract assertions passed (not hosted Auth enforcement)')
+          JS
