@@ -87,10 +87,11 @@ test('authorized tenant agent can qualify a lead', async t => {
 })
 
 
-test('simultaneous same-key requests converge to one logical lead', async t => {
+test('DEF-CON-001 baseline: simultaneous requests converge to one lead but duplicate extraction', async t => {
   const db = fakeDb()
   const stored = new Map()
   let writes = 0
+  let extractions = 0
   db.from = table => {
     const values = {}
     return {
@@ -117,12 +118,13 @@ test('simultaneous same-key requests converge to one logical lead', async t => {
     }
     return { data: [{ out_lead_id: B, out_duplicate: true }], error: null }
   }
-  const app = buildApp({ db, env: { NODE_ENV: 'test' }, extract: async () => ({ budget: null, timeline: null }) })
+  const app = buildApp({ db, env: { NODE_ENV: 'test' }, extract: async () => { extractions++; return { budget: null, timeline: null } } })
   t.after(() => app.close())
   const responses = await Promise.all(Array.from({ length: 10 }, () =>
     app.inject({ method: 'POST', url: '/v1/leads/qualify', headers, payload })
   ))
   assert.equal(writes, 1)
+  assert.equal(extractions, 10, 'Known DEF-CON-001 baseline: duplicate model admission before persistence')
   assert.equal(responses.filter(r => r.statusCode === 201).length, 1)
   assert.equal(responses.filter(r => r.statusCode === 200).length, 9)
   assert.ok(responses.every(r => r.json().lead_id === B))
