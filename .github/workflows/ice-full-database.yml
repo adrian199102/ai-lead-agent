@@ -1488,3 +1488,74 @@ jobs:
           end $qa$;
           rollback;
           SQL
+
+
+      - name: WID-002 private domain authorization regression
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz);
+          create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
+          \i supabase/migrations/20261215115943_prd_sec_008_active_session_enforcement.sql
+          \i supabase/drafts/widget_allowed_origins.sql
+          insert into auth.users(id,email) values ('90000000-0000-0000-0000-000000000001','widget-owner@example.invalid');
+          insert into auth.sessions values ('91000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001',null);
+          insert into public.businesses(id,name) values ('92000000-0000-0000-0000-000000000001','Widget QA A'),('92000000-0000-0000-0000-000000000002','Widget QA B');
+          insert into public.business_memberships(business_id,user_id,role) values ('92000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001','owner');
+          insert into public.website_chat_widgets(id,business_id,enabled) values ('93000000-0000-0000-0000-000000000001','92000000-0000-0000-0000-000000000001',true),('93000000-0000-0000-0000-000000000002','92000000-0000-0000-0000-000000000002',true);
+          do $$ declare r text; begin
+            foreach r in array array['anon','authenticated','service_role'] loop
+              if has_table_privilege(r,'private.widget_allowed_origins','SELECT,INSERT,UPDATE,DELETE') then raise exception 'Private table exposed'; end if;
+            end loop;
+            if has_function_privilege('anon','public.set_widget_allowed_origins(uuid,text[])','EXECUTE') or has_function_privilege('authenticated','public.get_widget_embed_policy(uuid)','EXECUTE') then raise exception 'RPC exposed'; end if;
+          end $$;
+          set local role authenticated;
+          set local request.jwt.claim.sub='90000000-0000-0000-0000-000000000001';
+          set local request.jwt.claims='{"session_id":"91000000-0000-0000-0000-000000000001"}';
+          do $$ declare x text; begin
+            if public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001',array['https://shop.example.com','https://shop.example.com']) is distinct from array['https://shop.example.com'] then raise exception 'Owner write or dedup failed'; end if;
+            begin
+              perform public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000002',array['https://evil.example.com']);
+              raise exception 'Foreign write accepted';
+            exception when insufficient_privilege then null; end;
+            foreach x in array array['https://shop.example.com;','https://*.example.com','http://shop.example.com','https://shop..example.com','https://shop.example.com:443','https://shop.example.com:0','https://127.0.0.1'] loop
+              begin
+                perform public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001',array[x]);
+                raise exception 'Invalid origin accepted: %',x;
+              exception when invalid_parameter_value then null; end;
+            end loop;
+          end $$;
+          reset role;
+          do $$ declare r text; begin
+            foreach r in array array['admin','agent','viewer'] loop
+              update public.business_memberships set role=r where business_id='92000000-0000-0000-0000-000000000001';
+              execute 'set local role authenticated';
+              if r='admin' then
+                perform public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001',array['https://shop.example.com']);
+              else
+                begin
+                  perform public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001',array['https://evil.example.com']);
+                  raise exception 'Unprivileged write accepted';
+                exception when insufficient_privilege then null; end;
+              end if;
+              execute 'reset role';
+            end loop;
+          end $$;
+          update public.business_memberships set role='owner' where business_id='92000000-0000-0000-0000-000000000001';
+          delete from auth.sessions where id='91000000-0000-0000-0000-000000000001';
+          set local role authenticated;
+          do $$ begin
+            begin
+              perform public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001','{}');
+              raise exception 'Revoked session accepted';
+            exception when sqlstate '28000' then null; end;
+          end $$;
+          reset role;
+          set local role service_role;
+          do $$ begin
+            if (select allowed_origins from public.get_widget_embed_policy('93000000-0000-0000-0000-000000000001')) is distinct from array['https://shop.example.com'] then raise exception 'Policy changed unexpectedly'; end if;
+            if (select allowed_origins from public.get_widget_embed_policy('93000000-0000-0000-0000-000000000002')) is distinct from '{}'::text[] then raise exception 'Default deny failed'; end if;
+          end $$;
+          reset role;
+          rollback;
+          SQL
