@@ -71,3 +71,14 @@ User terminal evidence run qa-global-session-cb6935a2-6dd7-420a-b719-9cfcf99d185
 - Frontend preview dpl_B9AQc1gLbeymfypkEdP2SWWEwAoC READY at application commit cb4da1f; stable alias verified, login HTTP 200, existing sign-in form has no minimum length, recovery option present.
 - User reported PWD-UAT-001–004 all PASS: existing account sign-in, registration instructions, browser short password rejection, return to sign-in. No new account or password change required for these tests.
 - Direct hosted Auth enforcement, older-session reauthentication, and recovery after configuration change remain pending; browser/source assertions do not substitute. SES-RESET-005 remains deferred. No production activation.
+
+
+### PRD-SEC-009-C — SMTP readiness and acceptance gate
+Reference: https://supabase.com/docs/guides/auth/auth-smtp
+- Existing QA recovery email delivery is evidence for that recipient only; current custom SMTP configuration is not accessible through connected tools. Verify in hosted dashboard without revealing credentials.
+- Candidate approach: transactional SMTP provider with a verified sender domain, TLS, separate authentication sender identity, SPF/DKIM and DMARC alignment. Evaluate free-tier eligibility and domain requirements before selecting provider. No purchase or provider registration authorized.
+- Preserve strict recovery origin, generic response, application admission quotas and provider limits. Do not disable email confirmation or increase limits to bypass testing. Native Auth email requests remain outside application admission RPC; assess provider-side controls before beta.
+- SMTP-001: confirm configured provider and TLS without recording credentials. SMTP-002: verify sender domain DNS and alignment. SMTP-003: isolated external recipient receives signup confirmation. SMTP-004: isolated external recipient receives recovery and valid redirect to stable preview. SMTP-005: invitation delivery where supported by existing flow. SMTP-006: expired/reused links rejected. SMTP-007: rate limit and generic response maintained. SMTP-008: sanitized provider delivery/failure observability and rollback procedure verified. All pending; no external messages sent in this assessment.
+- Before any SMTP change capture nonsecret baseline, confirm provider/domain and approval, enter credentials directly in dashboard, test isolated recipients, and restore previous settings if regression occurs. Never store SMTP passwords or recovery links in repository or logs.
+- Hosted advisor refresh: three returned categories (INFO rls_enabled_no_policy, WARN authenticated_security_definer_function_executable, WARN auth_leaked_password_protection), no ERROR category returned. Counts are categories, not individual objects. No finding waived.
+- CI for 465dc5d840be9a513e0806f7f657e4258c3139d9 observed Node success, remaining mandatory workflows in progress. Production HOLD.
