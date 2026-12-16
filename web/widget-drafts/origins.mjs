@@ -7,6 +7,7 @@ export function normalizeWidgetOrigin(value) {
   if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash||u.hostname.includes('*')||u.hostname.endsWith('.')||u.hostname==='localhost'||!u.hostname.includes('.')||u.hostname.startsWith('[')||/^\d+(?:\.\d+){3}$/.test(u.hostname))return null;
   const labels=u.hostname.split('.');
   if(u.hostname.length>253||labels.some(label=>! /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)))return null;
+  if(u.port==='0'||u.origin.length>512)return null;
   return u.origin;
  }catch{return null}
 }
@@ -15,4 +16,12 @@ export function widgetFrameAncestors(values) {
  const origins=values.map(normalizeWidgetOrigin);
  if(origins.some(x=>!x)||!origins.length)return "frame-ancestors 'none'";
  return 'frame-ancestors '+[...new Set(origins)].join(' ');
+}
+
+// Persist only canonical origins, with the same input cap as the SQL setter.
+export function normalizeWidgetOrigins(values) {
+ if(!Array.isArray(values)||values.length>20)return null;
+ const normalized=values.map(normalizeWidgetOrigin);
+ if(normalized.some(x=>x===null))return null;
+ return [...new Set(normalized)].sort();
 }
