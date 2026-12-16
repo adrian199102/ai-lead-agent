@@ -21,6 +21,11 @@ jobs:
           node --check scripts/qa-preview-password-recovery.mjs
           output="$(env -u QA_CONFIRM -u QA_SUPABASE_KEY -u QA_VERCEL_BYPASS -u QA_RECOVERY_OLD_PASSWORD -u QA_RECOVERY_NEW_PASSWORD node scripts/qa-preview-password-recovery.mjs)" && exit 1
           printf '%s' "$output" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const r=JSON.parse(s);if(r.results.length!==1||!r.results[0].note)process.exit(1)})'
+      - name: Validate hosted concurrency runner without credentials
+        run: |
+          node --check scripts/qa-preview-concurrency.mjs
+          output="$(env -u QA_CONFIRM -u QA_SUPABASE_KEY -u QA_OWNER_A_PASSWORD -u QA_OWNER_B_PASSWORD -u QA_VIEWER_A_PASSWORD -u QA_VERCEL_BYPASS node scripts/qa-preview-concurrency.mjs)" && exit 1
+          printf '%s' "$output" | node -e 'let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const r=JSON.parse(s);if(!r.run.startsWith("qa-con-")||r.results.length!==1||!r.results[0].note)process.exit(1)})'
       - run: npm test
         env:
           NODE_ENV: test
