@@ -1,5 +1,4 @@
 -- Terminal closure, not retry. Apply after reservation foundation, before wrappers.
-alter table private.api_extraction_reservations add column closed_at timestamptz, add column closed_by uuid, add column closure_reason text;
 create function public.close_abandoned_api_extraction(p_business_id uuid,p_user_id uuid,p_session_id uuid,p_operation text,p_event_key text,p_reason text)
 returns text language plpgsql security definer set search_path='' as $$
 declare r private.api_extraction_reservations%rowtype;
