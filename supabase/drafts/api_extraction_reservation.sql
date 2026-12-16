@@ -6,6 +6,8 @@ create table private.api_extraction_reservations (
  event_key text not null check(length(event_key) between 1 and 200),
  payload_hash text not null check(payload_hash ~ '^[0-9a-f]{64}$'),
  lead_id uuid,
+ actor_user_id uuid not null,
+ actor_session_id uuid not null,
  admitted_at timestamptz not null default clock_timestamp(),
  primary key(business_id,operation,event_key),
  check((operation='qualify' and lead_id is null) or (operation='inbound' and lead_id is not null))
@@ -30,7 +32,7 @@ begin
   if h is distinct from p_payload_hash or (p_operation='inbound' and target is distinct from p_lead_id) then return 'conflict'; end if;
   return 'completed';
  end if;
- insert into private.api_extraction_reservations(business_id,operation,event_key,payload_hash,lead_id) values(p_business_id,p_operation,p_event_key,p_payload_hash,p_lead_id) on conflict do nothing;
+ insert into private.api_extraction_reservations(business_id,operation,event_key,payload_hash,lead_id,actor_user_id,actor_session_id) values(p_business_id,p_operation,p_event_key,p_payload_hash,p_lead_id,p_user_id,p_session_id) on conflict do nothing;
  if found then return 'reserved'; end if;
  select * into strict r from private.api_extraction_reservations where business_id=p_business_id and operation=p_operation and event_key=p_event_key;
  if r.payload_hash is distinct from p_payload_hash or r.lead_id is distinct from p_lead_id then return 'conflict'; end if;
