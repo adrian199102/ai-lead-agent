@@ -1,0 +1,16 @@
+// Exact HTTPS origins only; no wildcard, credentials, paths, query or fragment.
+export function normalizeWidgetOrigin(value) {
+ if(typeof value!=='string'||value.length>512||value!==value.trim()||/[\\\s]/u.test(value))return null;
+ if(!/^https:\/\/[^/?#]+\/?$/i.test(value))return null;
+ try {
+  const u=new URL(value);
+  if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash||u.hostname.includes('*')||u.hostname.endsWith('.')||u.hostname==='localhost'||!u.hostname.includes('.')||u.hostname.startsWith('[')||/^\d+(?:\.\d+){3}$/.test(u.hostname))return null;
+  return u.origin;
+ }catch{return null}
+}
+export function widgetFrameAncestors(values) {
+ if(!Array.isArray(values)||values.length>20)return "frame-ancestors 'none'";
+ const origins=values.map(normalizeWidgetOrigin);
+ if(origins.some(x=>!x)||!origins.length)return "frame-ancestors 'none'";
+ return 'frame-ancestors '+[...new Set(origins)].join(' ');
+}
