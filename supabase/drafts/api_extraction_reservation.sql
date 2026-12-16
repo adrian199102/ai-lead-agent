@@ -17,7 +17,7 @@ returns text language plpgsql security definer set search_path='' as $$
 declare r private.api_extraction_reservations%rowtype; h text; target uuid;
 begin
  if p_business_id is null or p_user_id is null or p_session_id is null or p_operation is null or p_operation not in ('qualify','inbound') or p_event_key is null or length(p_event_key) not between 1 and 200 or p_payload_hash is null or p_payload_hash !~ '^[0-9a-f]{64}$' or (p_operation='qualify' and p_lead_id is not null) or (p_operation='inbound' and p_lead_id is null) then raise exception 'Invalid reservation' using errcode='22023'; end if;
- if not public.check_backend_active_session(p_user_id,p_session_id) then return 'unauthorized'; end if;
+ if public.check_backend_active_session(p_user_id,p_session_id) is distinct from true then return 'unauthorized'; end if;
  perform 1 from public.business_memberships where business_id=p_business_id and user_id=p_user_id and role in ('owner','admin','agent') for update;
  if not found then return 'forbidden'; end if;
  if p_operation='inbound' then
@@ -34,6 +34,16 @@ begin
  if found then return 'reserved'; end if;
  select * into strict r from private.api_extraction_reservations where business_id=p_business_id and operation=p_operation and event_key=p_event_key;
  if r.payload_hash is distinct from p_payload_hash or r.lead_id is distinct from p_lead_id then return 'conflict'; end if;
+ -- Recheck committed persistence after waiting on a competing reservation.
+ if p_operation='inbound' then
+  select payload_hash,lead_id into h,target from public.lead_message_events where business_id=p_business_id and event_key=p_event_key;
+ else
+  select payload_hash,lead_id into h,target from public.inbound_events where business_id=p_business_id and event_key=p_event_key;
+ end if;
+ if found then
+  if h is distinct from p_payload_hash or (p_operation='inbound' and target is distinct from p_lead_id) then return 'conflict'; end if;
+  return 'completed';
+ end if;
  if r.admitted_at < clock_timestamp()-interval '2 minutes' then return 'uncertain'; end if;
  return 'busy';
 end $$;
