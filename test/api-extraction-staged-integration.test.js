@@ -89,3 +89,47 @@ test('staged inbound admission rejects foreign leads and admits only one extract
  assert.equal((await first).statusCode,201)
  assert.equal(extracted,1)
 })
+
+for (const operation of ['qualify','inbound']) {
+ for (const [code,status,message] of [['28000',401,'Unauthorized'],['42501',403,'Forbidden']]) {
+  test('in-flight '+operation+' persistence rejects '+code,{timeout:10000},async t=>{
+ const root=await mkdtemp(join(tmpdir(),'api-admission-'))
+ t.after(()=>rm(root,{recursive:true,force:true}))
+ const draft=JSON.parse(await readFile('supabase/drafts/api-extraction-integration.json','utf8'))
+ for(const [path,entry] of [['server.js',draft.server],['src/services/activeSession.js',draft.activeSession]]){
+  const bytes=await readFile(path)
+  assert.equal(createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex'),entry.baseBlob)
+ }
+ // Isolate the staged modules; retain all other source imports through symlinks.
+ const {cp}=await import('node:fs/promises')
+ await cp('src',join(root,'src'),{recursive:true})
+ await symlink(resolve('node_modules'),join(root,'node_modules'),'dir')
+ await writeFile(join(root,'package.json'),'{"type":"module"}')
+ await writeFile(join(root,'server.js'),draft.server.source)
+ await writeFile(join(root,'src/services/activeSession.js'),draft.activeSession.source)
+ await writeFile(join(root,'src/services/apiExtractionAdmission.js'),await readFile('supabase/drafts/api-extraction-admission.mjs'))
+ const {buildApp}=await import(join(root,'server.js'))
+
+   let revoked=false, extracted=0, writes=0, checks=0
+   const db={auth:{getUser:async()=>({data:{user:{id:U}},error:null})},from(table){return {select(){return this},eq(){return this},async maybeSingle(){return {data:table==='business_memberships'?{role:'owner'}:null,error:null}}}},async rpc(name,args){
+    if(name==='check_backend_active_session')return {data:true,error:null}
+    if(name==='reserve_api_extraction')return {data:'reserved',error:null}
+    if(name===(operation==='qualify'?'create_qualified_lead_authorized':'append_assess_and_reply_inbound_message_authorized')){
+     checks++;assert.equal(args.p_user_id,U);assert.equal(args.p_session_id,S)
+     if(revoked)return {data:null,error:{code,message:'private database detail'}}
+     writes++;throw Error('unexpected write')
+    }
+    throw Error('unexpected RPC '+name)
+   }}
+   const app=buildApp({db,env:{NODE_ENV:'test'},extract:async()=>{extracted++;revoked=true;return {budget:'100k',timeline:'next month'}}})
+   t.after(()=>app.close())
+   const token='e30.'+Buffer.from(JSON.stringify({sub:U,session_id:S,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.mock'
+   const response=await app.inject({method:'POST',url:operation==='qualify'?'/v1/leads/qualify':'/v1/leads/'+L+'/messages/inbound',headers:{authorization:'Bearer '+token,'idempotency-key':'revoked'},payload:{business_id:A,message:'Budget 100k next month'}})
+   assert.equal(response.statusCode,status)
+   assert.equal(response.json().error,message)
+   assert.equal(extracted,1)
+   assert.equal(checks,1)
+   assert.equal(writes,0)
+  })
+ }
+}
