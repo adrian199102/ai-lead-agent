@@ -291,3 +291,36 @@ jobs:
             if has_function_privilege('anon','public.inspect_api_extraction(uuid,text,text)','execute') or has_function_privilege('authenticated','public.inspect_api_extraction(uuid,text,text)','execute') or not has_function_privilege('service_role','public.inspect_api_extraction(uuid,text,text)','execute') then raise exception 'unsafe ACL'; end if;
           end $test$;
           SQL
+
+      - name: Verify terminal closure and inbound ownership
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/api_extraction_controlled_recovery.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; b uuid:='10000000-0000-0000-0000-000000000002'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; v uuid:='cccccccc-cccc-4ccc-8ccc-cccccccccccc'; t uuid:='dddddddd-dddd-4ddd-8ddd-dddddddddddd'; h text:=repeat('a',64);
+          begin
+            if public.reserve_api_extraction(a,u,s,'qualify','close-test',h,null) is distinct from 'reserved' then raise exception 'admission'; end if;
+            if public.close_abandoned_api_extraction(a,u,s,'qualify','close-test','abandoned') is distinct from 'busy' then raise exception 'premature closure'; end if;
+            if public.close_abandoned_api_extraction(b,v,t,'qualify','close-test','abandoned') is distinct from 'forbidden' then raise exception 'cross tenant closure'; end if;
+            if public.close_abandoned_api_extraction(a,u,t,'qualify','close-test','abandoned') is distinct from 'unauthorized' then raise exception 'invalid session'; end if;
+            update private.api_extraction_reservations set admitted_at=clock_timestamp()-interval '3 minutes' where business_id=a and event_key='close-test';
+            if public.close_abandoned_api_extraction(a,v,t,'qualify','close-test','abandoned') is distinct from 'closed' then raise exception 'owner closure'; end if;
+            if public.close_abandoned_api_extraction(a,u,s,'qualify','close-test','operator_cancelled') is distinct from 'closed' then raise exception 'repeat closure'; end if;
+            if not exists(select 1 from private.api_extraction_reservations where business_id=a and event_key='close-test' and closed_by=v and closed_at is not null and closure_reason='abandoned') then raise exception 'audit overwritten'; end if;
+            if public.inspect_api_extraction(a,'qualify','close-test') is distinct from 'closed' then raise exception 'inspection'; end if;
+            if public.reserve_api_extraction(a,u,s,'qualify','close-test',h,null) is distinct from 'closed' then raise exception 'readmission'; end if;
+            begin
+              perform public.create_qualified_lead_authorized(u,s,a,'close-test',h,null,null,'test',null,null);
+              raise exception 'late persistence accepted';
+            exception when insufficient_privilege then null; end;
+            if public.close_abandoned_api_extraction(a,u,s,'qualify','race-key','abandoned') is distinct from 'persisted' then raise exception 'completed closure'; end if;
+            if public.reserve_api_extraction(b,u,s,'inbound','inbound-owner-test',h,u) is distinct from 'reserved' then raise exception 'inbound admission'; end if;
+            begin
+              perform public.append_assess_and_reply_inbound_message_authorized(u,v,b,u,'inbound-owner-test',h,'test',null,null);
+              raise exception 'different session accepted';
+            exception when insufficient_privilege then null; end;
+            if not exists(select 1 from public.append_assess_and_reply_inbound_message_authorized(u,s,b,u,'inbound-owner-test',h,'test',null,null)) then raise exception 'original inbound actor rejected'; end if;
+            if public.close_abandoned_api_extraction(b,u,s,'inbound','inbound-owner-test','abandoned') is distinct from 'forbidden' then raise exception 'agent closure'; end if;
+            if has_function_privilege('anon','public.close_abandoned_api_extraction(uuid,uuid,uuid,text,text,text)','execute') or has_function_privilege('authenticated','public.close_abandoned_api_extraction(uuid,uuid,uuid,text,text,text)','execute') then raise exception 'unsafe closure ACL'; end if;
+          end $test$;
+          SQL
