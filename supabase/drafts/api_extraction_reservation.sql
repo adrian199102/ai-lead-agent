@@ -8,6 +8,10 @@ create table private.api_extraction_reservations (
  lead_id uuid,
  actor_user_id uuid not null,
  actor_session_id uuid not null,
+ closed_at timestamptz,
+ closed_by uuid,
+ closure_reason text,
+ check ((closed_at is null and closed_by is null and closure_reason is null) or (closed_at is not null and closed_by is not null and closure_reason is not null and closure_reason in ('abandoned','operator_cancelled'))),
  admitted_at timestamptz not null default clock_timestamp(),
  primary key(business_id,operation,event_key),
  check((operation='qualify' and lead_id is null) or (operation='inbound' and lead_id is not null))
@@ -46,6 +50,7 @@ begin
   if h is distinct from p_payload_hash or (p_operation='inbound' and target is distinct from p_lead_id) then return 'conflict'; end if;
   return 'completed';
  end if;
+ if r.closed_at is not null then return 'closed'; end if;
  if r.admitted_at < clock_timestamp()-interval '2 minutes' then return 'uncertain'; end if;
  return 'busy';
 end $$;
