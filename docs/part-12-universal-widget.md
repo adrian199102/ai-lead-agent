@@ -16,3 +16,7 @@ Status: planned; Part 11 security and preview acceptance remain prerequisite. Pr
 - WID-011 Dedicated WordPress plugin and Shopify app distribution after universal loader validation; platform review and plan limitations tracked separately.
 
 No additional LLMs. No production promotion. No guarantee of zero technical issues across arbitrary websites; publish verified compatibility matrix and fallback paths.
+
+
+## WID-002 checkpoint — 2026-12-16
+Database regression commit e83afdd056a9550e89d8e24fd8bf385ad988b455: all four mandatory CI workflows passed, full DB run 49796372050. Draft SQL blob 17f3daa9a5c947e4be03b8c3ecf91a8817e87256. Latest normalization commit c8bb54190df98ee85e002a742dad49318cee0ec1 Node CI passed; other workflows pending at observation. Hosted compatibility preflight and explicit migration approval still required. No hosted changes. Part 11 release gates remain open.
