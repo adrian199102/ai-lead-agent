@@ -82,3 +82,7 @@ Reference: https://supabase.com/docs/guides/auth/auth-smtp
 - Before any SMTP change capture nonsecret baseline, confirm provider/domain and approval, enter credentials directly in dashboard, test isolated recipients, and restore previous settings if regression occurs. Never store SMTP passwords or recovery links in repository or logs.
 - Hosted advisor refresh: three returned categories (INFO rls_enabled_no_policy, WARN authenticated_security_definer_function_executable, WARN auth_leaked_password_protection), no ERROR category returned. Counts are categories, not individual objects. No finding waived.
 - CI for 465dc5d840be9a513e0806f7f657e4258c3139d9 observed Node success, remaining mandatory workflows in progress. Production HOLD.
+
+
+### PRD-SEC-012-A — QA fixture isolation and release cleanup
+User agreed to retain the QA Password Recovery workspace and normal workspace selector until outstanding tests finish. Before beta, inventory QA accounts, memberships, synthetic leads/conversations and temporary bypass secrets; verify production environment separation and customer tenant isolation. Prefer a clean separate production environment rather than deleting development fixtures. Any deletion requires explicit approval of exact targets and dependency/backup review. Preserve existing owner workspaces and unrelated bypass secrets. No cleanup executed. SMTP configuration confirmation remains pending.
