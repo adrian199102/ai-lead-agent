@@ -157,4 +157,15 @@ jobs:
           [[ $(q "select has_function_privilege('authenticated','public.reserve_api_extraction(uuid,uuid,uuid,text,text,text,uuid)','execute')") == f ]]
           [[ $(q "select has_function_privilege('anon','public.reserve_api_extraction(uuid,uuid,uuid,text,text,text,uuid)','execute')") == f ]]
           [[ $(q "select has_table_privilege('authenticated','private.api_extraction_reservations','select')") == f ]]
+          q "create or replace function public.check_backend_active_session(uuid,uuid) returns boolean language sql as 'select null::boolean'"
+          [[ $(call "$a" null-session "$h") == unauthorized ]]
+          q "create or replace function public.check_backend_active_session(uuid,uuid) returns boolean language sql as 'select true'"
+          q "insert into public.leads values('$u','$b'); insert into public.lead_state(business_id,lead_id) values('$b','$u')"
+          [[ $(q "select public.reserve_api_extraction('$a','$u','$s','inbound','foreign-lead','$h','$u')") == not_found ]]
+          [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$h','$u')") == reserved ]]
+          [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$h','$u')") == busy ]]
+          q "insert into public.lead_message_events values('$b','inbound-key','$h','$u')"
+          [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$h','$u')") == completed ]]
+          [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$j','$u')") == conflict ]]
+          [[ $(q "select count(*) from private.api_extraction_reservations") == 3 ]]
           echo "API extraction reservation race and access assertions passed"
