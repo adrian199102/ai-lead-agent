@@ -5,6 +5,8 @@ export function normalizeWidgetOrigin(value) {
  try {
   const u=new URL(value);
   if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash||u.hostname.includes('*')||u.hostname.endsWith('.')||u.hostname==='localhost'||!u.hostname.includes('.')||u.hostname.startsWith('[')||/^\d+(?:\.\d+){3}$/.test(u.hostname))return null;
+  const labels=u.hostname.split('.');
+  if(u.hostname.length>253||labels.some(label=>! /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)))return null;
   return u.origin;
  }catch{return null}
 }
