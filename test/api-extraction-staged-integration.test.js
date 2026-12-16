@@ -26,7 +26,7 @@ test('staged authenticated qualification admits only one concurrent extraction',
  const db={auth:{getUser:async()=>({data:{user:{id:U}},error:null})},from(table){return {select(){return this},eq(){return this},async maybeSingle(){return {data:table==='business_memberships'?{role:'owner'}:table==='inbound_events'?persisted:table==='qualification_assessments'?{policy_version:1,required_fields:['budget','timeline'],missing_fields:[],completeness_score:100,next_action:'review_qualification',qualification_decision:'pending'}:null,error:null}}}},async rpc(name,args){
  if(name==='check_backend_active_session')return {data:true,error:null}
  if(name==='reserve_api_extraction'){assert.equal(args.p_session_id,S);if(reserved)return {data:'busy',error:null};reserved=true;return {data:'reserved',error:null}}
- if(name==='create_qualified_lead'){persisted={lead_id:L,payload_hash:args.p_payload_hash};return {data:[{out_lead_id:L,out_duplicate:false}],error:null}}
+ if(name==='create_qualified_lead_authorized'){assert.equal(args.p_user_id,U);assert.equal(args.p_session_id,S);persisted={lead_id:L,payload_hash:args.p_payload_hash};return {data:[{out_lead_id:L,out_duplicate:false}],error:null}}
  throw Error('unexpected RPC '+name)
  }}
  let release,entered
@@ -67,7 +67,7 @@ test('staged inbound admission rejects foreign leads and admits only one extract
  const db={auth:{getUser:async()=>({data:{user:{id:U}},error:null})},from(table){return {select(){return this},eq(){return this},async maybeSingle(){return {data:table==='business_memberships'?{role:'owner'}:table==='inbound_events'?persisted:table==='qualification_assessments'?{policy_version:1,required_fields:['budget','timeline'],missing_fields:[],completeness_score:100,next_action:'review_qualification',qualification_decision:'pending'}:null,error:null}}}},async rpc(name,args){
  if(name==='check_backend_active_session')return {data:true,error:null}
  if(name==='reserve_api_extraction'){assert.equal(args.p_session_id,S);assert.equal(args.p_operation,'inbound');assert.equal(args.p_lead_id,L);if(foreign)return {data:'not_found',error:null};if(reserved)return {data:'busy',error:null};reserved=true;return {data:'reserved',error:null}}
- if(name==='append_assess_and_reply_inbound_message'){return {data:[{out_message_id:L,out_duplicate:false,out_outbound_message_id:L,out_outbound_reply:'QA reply'}],error:null}}
+ if(name==='append_assess_and_reply_inbound_message_authorized'){assert.equal(args.p_user_id,U);assert.equal(args.p_session_id,S);return {data:[{out_message_id:L,out_duplicate:false,out_outbound_message_id:L,out_outbound_reply:'QA reply'}],error:null}}
  throw Error('unexpected RPC '+name)
  }}
  let release,entered
