@@ -56,3 +56,10 @@ User terminal evidence run qa-global-session-cb6935a2-6dd7-420a-b719-9cfcf99d185
 - SES-RESET-001–004, 005A/B, 006–008 passed (user browser evidence and hosted session count verification: two original sessions before reset, zero active and zero original session rows after reset).
 - DEF-SES-005 diagnostic commit b30060b727ef1ad16186f8a20289cc68ca415efe: four CI workflows passed; runtime origin_mismatch confirmed on immutable preview URL. Recovery email and reset succeeded via stable preview workflow per user. No origin security relaxation or configuration edit performed.
 - SES-RESET-005 direct original JWT replay after password recovery remains pending; browser rejection and prior local/global replay tests do not substitute. Original JWTs were not captured in browser UAT. Production remains on hold.
+
+
+### 2026-12-16 — PRD-SEC-007-A / 009-A assessment
+- Four mandatory CI workflows passed at e93eb873ddf044497280b3884e8b570527118849. SES-RESET-005 deferred pending credential-safe execution; not passed. Dedicated QA membership and runner payload verified. Private Data API exposure remains unconfirmed.
+- Source review: forgot-password route applies strict origin and HMAC admission quotas before invoking public Supabase Auth resetPasswordForEmail. Native Auth recovery requests are not covered by application admission RPC; provider limits remain separate. Architectural finding, not live exploit reproduction. Evaluate provider-side Send Email hook and SMTP before beta; no CAPTCHA or paid upgrade without approval.
+- Reset page enforces 12-character minimum in browser and invokes auth.updateUser directly. Authoritative Auth minimum length and requirements must be verified in hosted settings. Do not treat client validation as server enforcement. Leaked password protection and SMTP remain launch gates.
+- No password change, hosted migration or production activation performed.
