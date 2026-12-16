@@ -268,3 +268,26 @@ jobs:
             if not exists(select 1 from public.create_qualified_lead_authorized(u,s,a,'ownership-test',h,null,null,'test',null,null)) then raise exception 'original actor rejected'; end if;
           end $test$;
           SQL
+
+      - name: Verify read-only extraction reconciliation
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/api_extraction_reconciliation.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; b uuid:='10000000-0000-0000-0000-000000000002'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; h text:=repeat('a',64); n bigint;
+          begin
+            select count(*) into n from private.api_extraction_reservations;
+            if public.inspect_api_extraction(a,'qualify','absent') is distinct from 'not_reserved' then raise exception 'absent'; end if;
+            if public.inspect_api_extraction(a,'qualify','ownership-test') is distinct from 'busy' then raise exception 'busy'; end if;
+            if public.inspect_api_extraction(b,'qualify','ownership-test') is distinct from 'not_reserved' then raise exception 'tenant scope'; end if;
+            if public.inspect_api_extraction(a,'qualify','race-key') is distinct from 'completed' then raise exception 'completed'; end if;
+            if public.inspect_api_extraction(b,'inbound','inbound-key') is distinct from 'completed' then raise exception 'inbound completed'; end if;
+            update private.api_extraction_reservations set admitted_at=clock_timestamp()-interval '3 minutes' where business_id=a and operation='qualify' and event_key='ownership-test';
+            if public.inspect_api_extraction(a,'qualify','ownership-test') is distinct from 'uncertain' then raise exception 'uncertain'; end if;
+            if public.reserve_api_extraction(a,u,s,'qualify','ownership-test',h,null) is distinct from 'uncertain' then raise exception 'unsafe readmission'; end if;
+            insert into public.inbound_events values(a,'ownership-test',repeat('b',64),u);
+            if public.inspect_api_extraction(a,'qualify','ownership-test') is distinct from 'conflict' then raise exception 'conflict'; end if;
+            if (select count(*) from private.api_extraction_reservations) <> n then raise exception 'reservation count changed'; end if;
+            if has_function_privilege('anon','public.inspect_api_extraction(uuid,text,text)','execute') or has_function_privilege('authenticated','public.inspect_api_extraction(uuid,text,text)','execute') or not has_function_privilege('service_role','public.inspect_api_extraction(uuid,text,text)','execute') then raise exception 'unsafe ACL'; end if;
+          end $test$;
+          SQL
