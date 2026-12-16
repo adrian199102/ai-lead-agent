@@ -41,6 +41,13 @@ try {
   check('CON-001-replay',replay.status===200 && replay.body.lead_id===lead,replay.status)
   const conflict=await post(a.id,key,a.token,'Synthetic QA changed budget')
   check('CON-002-replay',conflict.status===409,conflict.status)
+  const conflictKey=run+'-conflict'
+  const messages=['Synthetic QA: budget 110000 next month','Synthetic QA: budget 220000 next month']
+  const conflicting=await Promise.all(messages.map(message=>post(a.id,conflictKey,a.token,message)))
+  const winner=conflicting.findIndex(r=>r.status===201)
+  check('CON-002-concurrent',winner>=0 && conflicting[1-winner].status===409 && conflicting[1-winner].body.error==='Idempotency key conflict',conflicting.map(r=>r.status))
+  const winnerReplay=await post(a.id,conflictKey,a.token,messages[winner])
+  check('CON-002-winner-replay',winnerReplay.status===200 && winnerReplay.body.lead_id===conflicting[winner].body.lead_id,winnerReplay.status)
   const other=await post(b.id,key,b.token)
   check('CON-003',other.status===201 && other.body.lead_id!==lead,other.status)
   for(const [id,tenant,token,expected] of [['missing',a.id,null,401],['invalid',a.id,'invalid-qa-token',401],['foreign',b.id,a.token,403],['viewer',a.id,v.token,403]]) {
@@ -54,7 +61,6 @@ try {
     const r=await post(a.id,run+'-inbound-denied-'+id,a.token,'Synthetic QA',target)
     check('CON-006-'+id,r.status===404,r.status)
   }
-  results.push({id:'CON-002-concurrent-conflict',pass:null,note:'Separate concurrent conflicting payload test pending'})
   results.push({id:'CON-007',pass:null,note:'Requires controlled database fixture; no artificial failure against customer data'})
   results.push({id:'CON-008',pass:null,note:'Independent database verification required; reservation counts are not provider billing evidence'})
 } catch {
