@@ -63,3 +63,11 @@ User terminal evidence run qa-global-session-cb6935a2-6dd7-420a-b719-9cfcf99d185
 - Source review: forgot-password route applies strict origin and HMAC admission quotas before invoking public Supabase Auth resetPasswordForEmail. Native Auth recovery requests are not covered by application admission RPC; provider limits remain separate. Architectural finding, not live exploit reproduction. Evaluate provider-side Send Email hook and SMTP before beta; no CAPTCHA or paid upgrade without approval.
 - Reset page enforces 12-character minimum in browser and invokes auth.updateUser directly. Authoritative Auth minimum length and requirements must be verified in hosted settings. Do not treat client validation as server enforcement. Leaked password protection and SMTP remain launch gates.
 - No password change, hosted migration or production activation performed.
+
+
+### PRD-SEC-009-A — password policy acceptance, 2026-12-16
+- User confirmed hosted Auth minimum password length changed from 6 to 12 and secure password change enabled. Other settings retained. Hosted enforcement not independently tested.
+- Registration form aligned to 12 characters, existing sign-in has no frontend minimum: cb4da1fea141cb121941b5a5dc9f75fb24b900f4. Eight source-contract assertions added in f2ee33d70ff3fcb85d45898b4674979cbfa4bc72; all four mandatory CI workflows passed at that commit, frontend run 49778506395 confirms regression step success.
+- Frontend preview dpl_B9AQc1gLbeymfypkEdP2SWWEwAoC READY at application commit cb4da1f; stable alias verified, login HTTP 200, existing sign-in form has no minimum length, recovery option present.
+- User reported PWD-UAT-001–004 all PASS: existing account sign-in, registration instructions, browser short password rejection, return to sign-in. No new account or password change required for these tests.
+- Direct hosted Auth enforcement, older-session reauthentication, and recovery after configuration change remain pending; browser/source assertions do not substitute. SES-RESET-005 remains deferred. No production activation.
