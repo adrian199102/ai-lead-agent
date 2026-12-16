@@ -18,6 +18,10 @@ export default function Login({recoveryEnabled=false}:{recoveryEnabled?:boolean}
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (busy) return
+    if (signup && !forgot && password.length < 12) {
+      setNotice('Use at least 12 characters for your new password.')
+      return
+    }
     setBusy(true)
     setRedirecting(false)
     setNotice('')
@@ -76,10 +80,11 @@ export default function Login({recoveryEnabled=false}:{recoveryEnabled?:boolean}
           </label>
           {!forgot && <label className="flex flex-col gap-2 text-sm font-medium">
             Password
-            <input type="password" minLength={6}
+            <input type="password" minLength={signup ? 12 : undefined}
               autoComplete={signup ? 'new-password' : 'current-password'}
               required disabled={busy} value={password}
               onChange={e => setPassword(e.target.value)} />
+            {signup && <span className="text-sm text-slate-500">Use at least 12 characters.</span>}
           </label>}
           <button type="submit" disabled={busy}
             className="mt-2 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-indigo-600 p-3 font-semibold text-white disabled:cursor-wait disabled:opacity-75">
