@@ -246,3 +246,25 @@ jobs:
             fi
             if [[ $mode == session ]]; then grep -q 'Active session required' /tmp/api-auth-rejected; else grep -q 'Forbidden' /tmp/api-auth-rejected; fi
           done
+
+      - name: Verify extraction reservation ownership
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; v uuid:='cccccccc-cccc-4ccc-8ccc-cccccccccccc'; t uuid:='dddddddd-dddd-4ddd-8ddd-dddddddddddd'; h text:=repeat('a',64);
+          begin
+            update public.business_memberships set role='owner' where business_id=a and user_id=u;
+            insert into public.business_memberships values(a,v,'owner');
+            insert into auth.sessions values(s,u,null),(t,v,null),(v,u,null) on conflict do nothing;
+            if public.reserve_api_extraction(a,u,s,'qualify','ownership-test',h,null) <> 'reserved' then raise exception 'reservation failed'; end if;
+            begin
+              perform public.create_qualified_lead_authorized(v,t,a,'ownership-test',h,null,null,'test',null,null);
+              raise exception 'different actor accepted';
+            exception when insufficient_privilege then null; end;
+            begin
+              perform public.create_qualified_lead_authorized(u,v,a,'ownership-test',h,null,null,'test',null,null);
+              raise exception 'different session accepted';
+            exception when insufficient_privilege then null; end;
+            if not exists(select 1 from public.create_qualified_lead_authorized(u,s,a,'ownership-test',h,null,null,'test',null,null)) then raise exception 'original actor rejected'; end if;
+          end $test$;
+          SQL
