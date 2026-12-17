@@ -1,5 +1,5 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
 const id='93000000-0000-0000-0000-000000000001',nonce='a'.repeat(32),origin='https://shop.example.com';
 async function setup(side='parent'){
  const {createBridge}=await import('../web/widget-drafts/bridge.mjs');
