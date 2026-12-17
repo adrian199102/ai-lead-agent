@@ -1,7 +1,9 @@
 'use client'
 import { useState } from 'react'
+import { WidgetInstallation } from './widget-installation'
 import { WidgetOriginSettings } from './widget-origin-settings'
-export function WebsiteChatSettings({businessId,role,widget}:{businessId:string;role:string;widget:{id:string;enabled:boolean}|null}){
+export function WebsiteChatSettings(props:{businessId:string;role:string;widget:{id:string;enabled:boolean}|null}){return <WebsiteChatSettingsInner key={props.businessId+':'+props.role} {...props}/>}
+function WebsiteChatSettingsInner({businessId,role,widget}:{businessId:string;role:string;widget:{id:string;enabled:boolean}|null}){
  const [current,setCurrent]=useState(widget)
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
@@ -26,6 +28,7 @@ export function WebsiteChatSettings({businessId,role,widget}:{businessId:string;
   {canEdit?<button disabled={busy} className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-white disabled:opacity-40" onClick={()=>void save(!current?.enabled)}>{busy?'Saving…':current?.enabled?'Disable website chat':'Enable website chat'}</button>:<p className="mt-3 text-sm text-slate-500">Only owners and admins can change chat settings.</p>}
   {message&&<p className="mt-2 text-sm text-green-700">{message}</p>}
   {error&&<p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+  {canEdit&&current&&<WidgetInstallation key={current.id} widgetId={current.id} enabled={current.enabled}/>}
   {canEdit&&current&&<WidgetOriginSettings key={businessId+':'+current.id} businessId={businessId}/>}
  </section>
 }
