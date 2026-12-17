@@ -19,11 +19,11 @@ function WebsiteChatSettingsInner({businessId,role,widget}:{businessId:string;ro
   }catch(e){setError(e instanceof Error?e.message:'Unable to save')}finally{setBusy(false)}
  }
  const url=current&&typeof window!=='undefined'?window.location.origin+'/chat/'+current.id:''
- return <section className="mt-8 rounded-2xl border bg-white p-6">
-  <h2 className="text-lg font-bold">Website chat</h2>
+ return <section id="website-chat" className="mt-8 scroll-mt-6 rounded-2xl border bg-white p-6">
+  <h2 className="text-lg font-bold">Website Chat</h2>
   <p className="mt-1 text-sm text-slate-600">Public customer chat uses anonymous sessions and the same qualification workflow. Enable only when backend credentials and acceptance tests are ready.</p>
   <p className="mt-3 text-sm"><strong>Status:</strong> {current?.enabled?'Enabled':'Disabled'}</p>
-  {current&&<p className="mt-2 break-all text-sm">Widget ID: {current.id}</p>}
+  {current&&<p className="mt-2 break-all text-sm">Chat ID: {current.id}</p>}
   {url&&<a className="mt-2 block break-all text-sm text-indigo-700 underline" href={url} target="_blank" rel="noreferrer">{url}</a>}
   {canEdit?<button disabled={busy} className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-white disabled:opacity-40" onClick={()=>void save(!current?.enabled)}>{busy?'Saving…':current?.enabled?'Disable website chat':'Enable website chat'}</button>:<p className="mt-3 text-sm text-slate-500">Only owners and admins can change chat settings.</p>}
   {message&&<p className="mt-2 text-sm text-green-700">{message}</p>}

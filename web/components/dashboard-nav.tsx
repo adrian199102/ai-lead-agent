@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { LayoutDashboard, Users, MessagesSquare, Settings, ChartNoAxesCombined, ClipboardCheck, ChevronDown, BriefcaseBusiness, ListChecks, CalendarClock } from 'lucide-react'
+import { LayoutDashboard, Users, MessagesSquare, Settings, ChartNoAxesCombined, ClipboardCheck, ChevronDown, BriefcaseBusiness, ListChecks, CalendarClock, Globe } from 'lucide-react'
 
 const items = [
  {id:'overview',label:'Overview',Icon:LayoutDashboard},
@@ -8,6 +8,7 @@ const items = [
  {id:'business-knowledge',label:'Business Knowledge',Icon:Settings},
  {id:'conversations',label:'Conversations',Icon:MessagesSquare},
  {id:'ice-monitoring',label:'Intelligent Conversation Engine',Icon:MessagesSquare},
+ {id:'website-chat',label:'Website Chat',Icon:Globe},
  {id:'sales-monitoring',label:'Sales Intelligence',Icon:ChartNoAxesCombined},
  {id:'sales-performance',label:'Sales Performance',Icon:ChartNoAxesCombined},
  {id:'sales-outcomes',label:'Conversion Management',Icon:ClipboardCheck},
