@@ -8,4 +8,4 @@ test('preview assets match source exactly and are fixed allowlist',()=>{
  for(const [name,body] of Object.entries(assets))assert.equal(body,read('web/widget-drafts/'+name));
  const route=read('web/app/widget-preview/[asset]/route.ts');assert.match(route,/VERCEL_ENV!=='preview'/);assert.match(route,/WIDGET_EMBED_PREVIEW_ENABLED!=='true'/);assert.match(route,/hasOwnProperty.call\(frameAssets,asset\)/);
 });
-test('iframe route uses preview gate and server-generated nonce',()=>{const route=read('web/app/embed/[widgetId]/route.ts');assert.match(route,/VERCEL_ENV!=='preview'/);assert.match(route,/randomBytes\(16\)/);assert.match(route,/allowedOrigins:data\?\.allowed_origins/);assert.match(route,/respond\(shell.html,200,shell.headers\)/);});
+test('iframe route uses preview gate and server-generated nonce',()=>{const route=read('web/app/embed/[widgetId]/route.ts');assert.match(route,/VERCEL_ENV!=='preview'/);assert.match(route,/randomBytes\(16\)/);assert.match(route,/allowedOrigins:policy\.origins/);assert.match(route,/respond\(shell.html,200,shell.headers\)/);});

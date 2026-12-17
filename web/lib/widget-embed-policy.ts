@@ -8,5 +8,5 @@ export function embedPolicy(widget:unknown,requestedId:string){
  if(!origins?.length)return deny
  const policy=widgetFrameAncestors(origins)
  if(policy==="frame-ancestors 'none'")return deny
- return {allowed:true,headers:{'Content-Security-Policy':policy,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}}
+ return {allowed:true,origins,headers:{'Content-Security-Policy':policy,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}}
 }
