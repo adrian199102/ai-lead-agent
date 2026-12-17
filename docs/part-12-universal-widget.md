@@ -23,3 +23,7 @@ Database regression commit e83afdd056a9550e89d8e24fd8bf385ad988b455: all four ma
 
 ## Dashboard preview acceptance — 2026-12-17
 Hosted WID-002 migration 20261216123115 applied with explicit approval (blob 17f3daa9a5c947e4be03b8c3ecf91a8817e87256). Preview dpl_HuBZdUkgPYUYGvxVhVtwjt9XD7q3 READY, commit f0ccd078b56be46cb63d9baa18cebabc5d55eada, all four CI passed. Vercel quota cleared without upgrade. User reported WID-UAT-001–010 all pass. Batch 1 QA Password Recovery: hosted origins exactly https://shop.example.com and https://www.example.com, no duplicate or HTTP origin; screenshot confirmed HTTP rejection. Batch 2 hosted read-only verification: QA Password Recovery enabled, saved empty array; QA Tenant A enabled, no explicit allowlist row, effective empty list; QA Tenant B no widget. UI viewer restrictions, hosted chat load and disabled embed confirmed by user, not independently replayed HTTP. No model invocation required. WID-SEC-001 canonical parity, 002 session locking, 003 ownership immutability remain open; iframe flag stays disabled. Production HOLD.
+
+
+### WID-004 dashboard acceptance — 2026-12-17
+User reported WID-UAT-011 through 022 all passed (12/12), preview commit 67d2b48. DEF-UI-009: viewer Sales and ICE menus intentionally restricted by existing role checks. User elected to retain permissions and defer read-only Sales access to beta feedback. No permission change authorized. Embedded conversations remain unavailable; production on hold.
