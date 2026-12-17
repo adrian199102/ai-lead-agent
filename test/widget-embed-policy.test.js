@@ -1,0 +1,6 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {embedPolicy,admitsParent} from '../web/widget-drafts/embed-policy.mjs';
+const widget={id:'widget-a',enabled:true,allowed_origins:['https://shop.example.com']};
+test('unknown, disabled, mismatched and malformed widget records deny framing',()=>{for(const w of [null,{...widget,enabled:false},{...widget,id:'widget-b'},{...widget,allowed_origins:[]},{...widget,allowed_origins:['*']}]){const p=embedPolicy(w,'widget-a');assert.equal(p.allowed,false);assert.equal(p.headers['X-Frame-Options'],'DENY');assert.equal(p.headers['Content-Security-Policy'],"frame-ancestors 'none'")}});
+test('enabled widget permits only configured exact parent origin',()=>{const p=embedPolicy(widget,'widget-a');assert.equal(p.allowed,true);assert.equal(p.headers['Content-Security-Policy'],'frame-ancestors https://shop.example.com');assert.equal(p.headers['Cache-Control'],'private, no-store');assert.equal(admitsParent(widget,'widget-a','https://shop.example.com'),true);for(const origin of ['https://example.com','https://shop.example.com.evil.test','https://shop.example.com:8443',null])assert.equal(admitsParent(widget,'widget-a',origin),false);assert.equal(admitsParent(widget,'widget-b','https://shop.example.com'),false)});
