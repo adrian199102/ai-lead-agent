@@ -1,6 +1,18 @@
 'use client'
 import {useEffect,useState} from 'react'
 export function WidgetInstallation({widgetId,enabled}:{widgetId:string;enabled:boolean}){
+ const [platform,setPlatform]=useState('custom')
+ const guides=[
+ {id:'custom',name:'Custom website',method:'Floating Chat or Embedded Chat',steps:'Ask your website administrator to add the installation code to a page or shared website template.'},
+ {id:'wordpress',name:'WordPress / WooCommerce',method:'Floating Chat or Embedded Chat',steps:'Use an approved custom HTML block or site-wide code integration if your hosting plan and permissions allow it.'},
+ {id:'shopify',name:'Shopify',method:'Floating Chat or Embedded Chat',steps:'Ask your store administrator to use a supported theme code or custom Liquid section. Test on an unpublished theme first.'},
+ {id:'wix',name:'Wix',method:'Embedded Chat or Direct Chat Link',steps:'Use a supported website embed element if available on your plan, or add a button linking to your chat.'},
+ {id:'squarespace',name:'Squarespace',method:'Floating Chat or Embedded Chat',steps:'Use a supported code block or code injection feature if available on your plan.'},
+ {id:'webflow',name:'Webflow',method:'Floating Chat or Embedded Chat',steps:'Use a supported Embed element or custom code settings if your site plan permits it.'},
+ {id:'social',name:'Facebook / Instagram',method:'Direct Chat Link',steps:'Share your chat link in a supported profile link, post or message.'},
+ {id:'messaging',name:'WhatsApp / Messenger',method:'Direct Chat Link',steps:'Share your chat link in a message. This opens a separate chat page, not a native messaging integration.'}
+ ]
+ const guide=guides.find(g=>g.id===platform)||guides[0]
  const [origin,setOrigin]=useState('')
  const [copyStatus,setCopyStatus]=useState('')
  async function copy(value:string,label:string){
@@ -20,6 +32,14 @@ export function WidgetInstallation({widgetId,enabled}:{widgetId:string;enabled:b
  <p className="text-sm text-amber-800">Embedded installation examples are for development reference only. Do not install on customer websites. Live embedded conversations are not available yet.</p>
  {examples.map(item=><div key={item.title} className="space-y-2 rounded-lg border p-3"><h4 className="text-sm font-semibold">{item.title}</h4><p className="text-sm text-slate-600">{item.description}</p><pre className="whitespace-pre-wrap break-all rounded bg-slate-100 p-3 text-xs">{item.code}</pre><button type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>void copy(item.code,item.title)}>Copy Installation Code</button></div>)}
  <p className="text-sm text-slate-600">Add your website address under Authorized Websites before embedding. For social media, messaging apps or websites that block embedded chat, use the Direct Chat Link instead.</p>
+ <div className="space-y-3 rounded-lg border p-4">
+ <h4 className="font-semibold">Choose your platform</h4>
+ <label htmlFor="chat-platform" className="block text-sm font-medium">Where will customers find your chat?</label>
+ <select id="chat-platform" value={platform} onChange={e=>setPlatform(e.target.value)} className="w-full rounded-lg border bg-white p-2 text-sm">{guides.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select>
+ <p className="text-sm"><strong>Suggested option:</strong> {guide.method}</p>
+ <p className="text-sm text-slate-600">{guide.steps}</p>
+ <p className="text-sm text-slate-600">Platform support depends on your plan, permissions and website security settings. These are preliminary setup guides, not verified platform compatibility. If embedding is unavailable, use the Direct Chat Link. Do not install preview code on customer websites.</p>
+ </div>
  <p role="status" aria-live="polite" className="text-sm text-slate-600">{copyStatus}</p>
  </section>
 }
