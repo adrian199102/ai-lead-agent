@@ -1498,7 +1498,7 @@ jobs:
           create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
           \i supabase/migrations/20261215115943_prd_sec_008_active_session_enforcement.sql
           \i supabase/migrations/20261216123115_wid_002_widget_allowed_origins.sql
-          \i supabase/drafts/widget_authorization_hardening.sql
+          \i supabase/migrations/20261217111611_wid_sec_001_003_widget_authorization_hardening.sql
           insert into auth.users(id,email) values ('90000000-0000-0000-0000-000000000001','widget-owner@example.invalid');
           insert into auth.sessions values ('91000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001',null);
           insert into public.businesses(id,name) values ('92000000-0000-0000-0000-000000000001','Widget QA A'),('92000000-0000-0000-0000-000000000002','Widget QA B');
@@ -1578,7 +1578,7 @@ jobs:
           create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
           \i supabase/migrations/20261215115943_prd_sec_008_active_session_enforcement.sql
           \i supabase/migrations/20261216123115_wid_002_widget_allowed_origins.sql
-          \i supabase/drafts/widget_authorization_hardening.sql
+          \i supabase/migrations/20261217111611_wid_sec_001_003_widget_authorization_hardening.sql
           insert into auth.users(id,email) values ('90000000-0000-0000-0000-000000000001','widget-race@example.invalid');
           insert into auth.sessions values ('91000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001',null);
           insert into public.businesses(id,name) values ('92000000-0000-0000-0000-000000000001','Widget race QA');
