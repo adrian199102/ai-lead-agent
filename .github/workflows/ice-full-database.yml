@@ -1567,3 +1567,45 @@ jobs:
           reset role;
           rollback;
           SQL
+
+      - name: WID-SEC-002 concurrent session revocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz);
+          create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
+          \i supabase/migrations/20261215115943_prd_sec_008_active_session_enforcement.sql
+          \i supabase/migrations/20261216123115_wid_002_widget_allowed_origins.sql
+          \i supabase/drafts/widget_authorization_hardening.sql
+          insert into auth.users(id,email) values ('90000000-0000-0000-0000-000000000001','widget-race@example.invalid');
+          insert into auth.sessions values ('91000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001',null);
+          insert into public.businesses(id,name) values ('92000000-0000-0000-0000-000000000001','Widget race QA');
+          insert into public.business_memberships(business_id,user_id,role) values ('92000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001','owner');
+          insert into public.website_chat_widgets(id,business_id,enabled) values ('93000000-0000-0000-0000-000000000001','92000000-0000-0000-0000-000000000001',true);
+          SQL
+          prefix="set local role authenticated; set local request.jwt.claim.sub='90000000-0000-0000-0000-000000000001'; set local request.jwt.claims='{\"session_id\":\"91000000-0000-0000-0000-000000000001\"}';"
+          setter="select public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001',array['https://shop.example.com']);"
+          revoke="delete from auth.sessions where id='91000000-0000-0000-0000-000000000001';"
+          wait_sleep(){ for i in $(seq 1 60); do if [ "$(q "select count(*) from pg_stat_activity where application_name='$1' and wait_event='PgSleep'")" = 1 ]; then return 0; fi; sleep .1; done; return 1; }
+          wait_block(){ for i in $(seq 1 60); do if [ "$(q "select count(*) from pg_stat_activity where application_name='$1' and cardinality(pg_blocking_pids(pid))>0")" = 1 ]; then return 0; fi; sleep .1; done; return 1; }
+          PGAPPNAME=widget-write q "begin; $prefix $setter select pg_sleep(8); commit;" > /tmp/widget-write.log 2>&1 &
+          a=$!
+          wait_sleep widget-write
+          PGAPPNAME=widget-revoke q "$revoke" > /tmp/widget-revoke.log 2>&1 &
+          b=$!
+          wait_block widget-revoke
+          wait "$a"; wait "$b"
+          test "$(q "select origins::text from private.widget_allowed_origins")" = '{https://shop.example.com}'
+          q "insert into auth.sessions values ('91000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001',null);"
+          PGAPPNAME=widget-revoke-first q "begin; $revoke select pg_sleep(8); commit;" > /tmp/widget-revoke-first.log 2>&1 &
+          a=$!
+          wait_sleep widget-revoke-first
+          PGAPPNAME=widget-write-second q "begin; $prefix select public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001',array['https://other.example.com']); commit;" > /tmp/widget-write-second.log 2>&1 &
+          b=$!
+          wait_block widget-write-second
+          wait "$a"
+          if wait "$b"; then echo 'Revoked session write accepted'; exit 1; fi
+          grep -q 'Unauthorized' /tmp/widget-write-second.log
+          test "$(q "select origins::text from private.widget_allowed_origins")" = '{https://shop.example.com}'
