@@ -4,14 +4,15 @@ export function WidgetInstallation({widgetId,enabled}:{widgetId:string;enabled:b
  const [platform,setPlatform]=useState('custom')
  const guides=[
  {id:'custom',name:'Custom website',method:'Floating Chat or Embedded Chat',steps:'Ask your website administrator to add the installation code to a page or shared website template.'},
- {id:'wordpress',name:'WordPress / WooCommerce',method:'Floating Chat or Embedded Chat',steps:'Use an approved custom HTML block or site-wide code integration if your hosting plan and permissions allow it.'},
+ {id:'wordpress',name:'WordPress / WooCommerce',method:'Floating Chat or Embedded Chat',steps:'Use a supported Custom HTML block or site-wide code integration. WordPress.com and self-hosted WordPress have different plan and permission requirements.'},
  {id:'shopify',name:'Shopify',method:'Floating Chat or Embedded Chat',steps:'Ask your store administrator to use a supported theme code or custom Liquid section. Test on an unpublished theme first.'},
- {id:'wix',name:'Wix',method:'Embedded Chat or Direct Chat Link',steps:'Use a supported website embed element if available on your plan, or add a button linking to your chat.'},
- {id:'squarespace',name:'Squarespace',method:'Floating Chat or Embedded Chat',steps:'Use a supported code block or code injection feature if available on your plan.'},
- {id:'webflow',name:'Webflow',method:'Floating Chat or Embedded Chat',steps:'Use a supported Embed element or custom code settings if your site plan permits it.'},
+ {id:'wix',name:'Wix',method:'Embedded Chat or Direct Chat Link',steps:'Use a supported HTTPS website embed element if available on your plan. Your website security settings must permit embedding. Otherwise add a button linking to your chat.'},
+ {id:'squarespace',name:'Squarespace',method:'Floating Chat or Embedded Chat',steps:'Use a supported code block or code injection feature. Availability depends on your Squarespace subscription.'},
+ {id:'webflow',name:'Webflow',method:'Floating Chat or Embedded Chat',steps:'Use a supported Embed element or custom code settings. Check your site or workspace plan before installation.'},
  {id:'social',name:'Facebook / Instagram',method:'Direct Chat Link',steps:'Share your chat link in a supported profile link, post or message.'},
  {id:'messaging',name:'WhatsApp / Messenger',method:'Direct Chat Link',steps:'Share your chat link in a message. This opens a separate chat page, not a native messaging integration.'}
  ]
+ const help:Record<string,string>={wordpress:'https://wordpress.com/support/',shopify:'https://help.shopify.com/',wix:'https://support.wix.com/',squarespace:'https://support.squarespace.com/',webflow:'https://help.webflow.com/',social:'https://www.facebook.com/help/',messaging:'https://faq.whatsapp.com/'}
  const guide=guides.find(g=>g.id===platform)||guides[0]
  const [origin,setOrigin]=useState('')
  const [copyStatus,setCopyStatus]=useState('')
@@ -38,6 +39,7 @@ export function WidgetInstallation({widgetId,enabled}:{widgetId:string;enabled:b
  <select id="chat-platform" value={platform} onChange={e=>setPlatform(e.target.value)} className="w-full rounded-lg border bg-white p-2 text-sm">{guides.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select>
  <p className="text-sm"><strong>Suggested option:</strong> {guide.method}</p>
  <p className="text-sm text-slate-600">{guide.steps}</p>
+ {help[guide.id]&&<a href={help[guide.id]} target="_blank" rel="noopener noreferrer" className="text-sm text-indigo-700 underline">Official platform help center</a>}
  <p className="text-sm text-slate-600">Platform support depends on your plan, permissions and website security settings. These are preliminary setup guides, not verified platform compatibility. If embedding is unavailable, use the Direct Chat Link. Do not install preview code on customer websites.</p>
  </div>
  <p role="status" aria-live="polite" className="text-sm text-slate-600">{copyStatus}</p>
