@@ -13,7 +13,7 @@ begin
   if v_origin is null or length(v_origin)>512 or v_origin !~ '^https://[a-z0-9.-]+(:[0-9]{1,5})?$' then raise exception 'Invalid origin' using errcode='22023'; end if;
   v_host:=split_part(substr(v_origin,9),':',1);
   v_port:=split_part(substr(v_origin,9),':',2);
-  if length(v_host)>253 or position('.' in v_host)=0 or v_host ~ '(^|\.)([0-9]+|0x[0-9a-f]*) or (v_port<>'' and (v_port::integer<1 or v_port::integer>65535 or v_port='443' or v_port<>v_port::integer::text)) then raise exception 'Invalid origin' using errcode='22023'; end if;
+  if length(v_host)>253 or position('.' in v_host)=0 or v_host ~ '(^|\.)([0-9]+|0x[0-9a-f]*) (v_port<>'' and (v_port::integer<1 or v_port::integer>65535 or v_port='443' or v_port<>v_port::integer::text)) then raise exception 'Invalid origin' using errcode='22023'; end if;
   foreach v_label in array string_to_array(v_host,'.') loop
    if v_label !~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$' then raise exception 'Invalid origin' using errcode='22023'; end if;
   end loop;
@@ -24,7 +24,6 @@ begin
  insert into private.widget_allowed_origins(widget_id,origins,updated_by) values(v_widget,v_clean,v_user)
  on conflict(widget_id) do update set origins=excluded.origins,updated_by=excluded.updated_by,updated_at=clock_timestamp();
  return v_clean;
-end $$;
  or (v_port<>'' and (v_port::integer<1 or v_port::integer>65535 or v_port='443' or v_port<>v_port::integer::text)) then raise exception 'Invalid origin' using errcode='22023'; end if;
   foreach v_label in array string_to_array(v_host,'.') loop
    if v_label !~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$' then raise exception 'Invalid origin' using errcode='22023'; end if;
