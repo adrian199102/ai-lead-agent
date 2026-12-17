@@ -1508,6 +1508,7 @@ jobs:
             foreach r in array array['anon','authenticated','service_role'] loop
               if has_table_privilege(r,'private.widget_allowed_origins','SELECT,INSERT,UPDATE,DELETE') then raise exception 'Private table exposed'; end if;
             end loop;
+            if has_column_privilege('authenticated','public.website_chat_widgets','business_id','UPDATE') or has_column_privilege('authenticated','public.website_chat_widgets','id','UPDATE') or has_column_privilege('authenticated','public.website_chat_widgets','created_at','UPDATE') or not has_column_privilege('authenticated','public.website_chat_widgets','enabled','UPDATE') then raise exception 'Unexpected widget column privileges'; end if;
             if has_function_privilege('anon','public.set_widget_allowed_origins(uuid,text[])','EXECUTE') or has_function_privilege('authenticated','public.get_widget_embed_policy(uuid)','EXECUTE') then raise exception 'RPC exposed'; end if;
           end $$;
           set local role authenticated;
