@@ -1497,7 +1497,8 @@ jobs:
           create table auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz);
           create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$;
           \i supabase/migrations/20261215115943_prd_sec_008_active_session_enforcement.sql
-          \i supabase/drafts/widget_allowed_origins.sql
+          \i supabase/migrations/20261216123115_wid_002_widget_allowed_origins.sql
+          \i supabase/drafts/widget_authorization_hardening.sql
           insert into auth.users(id,email) values ('90000000-0000-0000-0000-000000000001','widget-owner@example.invalid');
           insert into auth.sessions values ('91000000-0000-0000-0000-000000000001','90000000-0000-0000-0000-000000000001',null);
           insert into public.businesses(id,name) values ('92000000-0000-0000-0000-000000000001','Widget QA A'),('92000000-0000-0000-0000-000000000002','Widget QA B');
@@ -1514,11 +1515,17 @@ jobs:
           set local request.jwt.claims='{"session_id":"91000000-0000-0000-0000-000000000001"}';
           do $$ declare x text; begin
             if public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001',array['https://shop.example.com','https://shop.example.com']) is distinct from array['https://shop.example.com'] then raise exception 'Owner write or dedup failed'; end if;
+            update public.website_chat_widgets set enabled=false where id='93000000-0000-0000-0000-000000000001';
+            update public.website_chat_widgets set enabled=true where id='93000000-0000-0000-0000-000000000001';
+            begin
+              update public.website_chat_widgets set business_id='92000000-0000-0000-0000-000000000002' where id='93000000-0000-0000-0000-000000000001';
+              raise exception 'Ownership update accepted';
+            exception when insufficient_privilege then null; end;
             begin
               perform public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000002',array['https://evil.example.com']);
               raise exception 'Foreign write accepted';
             exception when insufficient_privilege then null; end;
-            foreach x in array array['https://shop.example.com;','https://*.example.com','http://shop.example.com','https://shop..example.com','https://shop.example.com:443','https://shop.example.com:0','https://127.0.0.1'] loop
+            foreach x in array array['https://shop.example.com;','https://*.example.com','http://shop.example.com','https://shop..example.com','https://shop.example.com:443','https://shop.example.com:0','https://127.0.0.1','https://example.123','https://example.0xff'] loop
               begin
                 perform public.set_widget_allowed_origins('92000000-0000-0000-0000-000000000001',array[x]);
                 raise exception 'Invalid origin accepted: %',x;
