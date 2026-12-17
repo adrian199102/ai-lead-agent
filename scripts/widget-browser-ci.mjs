@@ -1,0 +1,42 @@
+import {chromium,firefox,webkit} from 'playwright';
+import https from 'node:https';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {renderFrameShell} from '../web/widget-drafts/frame-shell.mjs';
+const id='93000000-0000-4000-8000-000000000001';
+const origin='https://widget.example.test:9443',allowed='https://widget-qa.example.test:8443';
+const tls={key:readFileSync(process.env.QA_TLS_KEY_FILE),cert:readFileSync(process.env.QA_TLS_CERT_FILE)};
+const assets=new Set(['bootstrap.js','preview-launcher.mjs','embedded-launcher.mjs','parent-controller.mjs','bridge.mjs','origins.mjs','frame-controller.mjs','frame-entry.mjs']);
+const servers=[];
+async function serve(port,handler){const s=https.createServer(tls,handler);servers.push(s);await new Promise((resolve,reject)=>{s.once('error',reject);s.listen(port,'127.0.0.1',resolve)});}
+try{
+ await serve(9443,(req,res)=>{
+  if(req.url==='/embed/'+id){const shell=renderFrameShell({widgetId:id,allowedOrigins:[allowed],nonce:'1234567890abcdef1234567890abcdef'});res.writeHead(200,{'Content-Type':'text/html',...shell.headers});res.end(shell.html);return;}
+  const name=req.url?.split('/').pop();
+  if(req.url==='/widget-preview/'+name&&assets.has(name)){res.writeHead(200,{'Content-Type':'text/javascript','Access-Control-Allow-Origin':'*'});res.end(readFileSync(new URL('../web/widget-drafts/'+name,import.meta.url)));return;}
+  res.writeHead(404);res.end();
+ });
+ for(const port of [8443,8444])await serve(port,(_req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<!doctype html><meta name="viewport" content="width=device-width"><a href="'+origin+'/chat/'+id+'">Hosted fallback</a><script async src="'+origin+'/widget-preview/bootstrap.js" data-widget-id="'+id+'"></script>');});
+ const engine=process.env.QA_BROWSER??'chromium';
+ const browser=await ({chromium,firefox,webkit}[engine]).launch();
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  await page.goto(allowed);
+  await page.waitForSelector('#ai-sales-launcher-'+id);
+  // Closed shadow roots are intentionally opaque to page selectors. Keyboard reaches launcher.
+  await page.keyboard.press('Tab');await page.keyboard.press('Tab');await page.keyboard.press('Enter');
+  const frame=await page.waitForEvent('framenavigated',{predicate:f=>f.url()===origin+'/embed/'+id,timeout:10000}).catch(()=>page.frames().find(f=>f.url()===origin+'/embed/'+id));
+  assert.ok(frame,'authorized iframe navigated');
+  await frame.getByText('Secure connection established.',{exact:false}).waitFor({timeout:10000});
+  await frame.getByRole('button',{name:'Close'}).click();
+  await page.waitForFunction(()=>!document.activeElement||document.activeElement.tagName!=='IFRAME');
+  console.log(engine+' authorized handshake PASS');
+  await page.goto('https://widget-qa.example.test:8444');
+  await page.waitForSelector('#ai-sales-launcher-'+id);
+  await page.keyboard.press('Tab');await page.keyboard.press('Tab');await page.keyboard.press('Enter');
+  await page.waitForTimeout(6500);
+  assert.equal(page.frames().some(f=>f.url()===origin+'/embed/'+id),false,'unauthorized frame must not remain');
+  assert.equal(await page.getByText('Hosted fallback',{exact:true}).count(),1);
+  console.log(engine+' unauthorized fallback PASS');
+ }finally{await browser.close();}
+}finally{for(const s of servers)s.close();}
