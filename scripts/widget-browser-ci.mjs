@@ -1,6 +1,9 @@
 import {chromium,firefox,webkit} from 'playwright';
 import https from 'node:https';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {renderFrameShell} from '../web/widget-drafts/frame-shell.mjs';
 const id='93000000-0000-4000-8000-000000000001';
@@ -18,9 +21,15 @@ try{
  });
  for(const port of [8443,8444])await serve(port,(_req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});res.end('<!doctype html><meta name="viewport" content="width=device-width"><a href="'+origin+'/chat/'+id+'">Hosted fallback</a><script async src="'+origin+'/widget-preview/bootstrap.js" data-widget-id="'+id+'"></script>');});
  const engine=process.env.QA_BROWSER??'chromium';
- const browser=await ({chromium,firefox,webkit}[engine]).launch();
+ const profile=engine==='firefox'?mkdtempSync(join(tmpdir(),'widget-firefox-')):null;
+ let browser;
+ if(profile){
+  execFileSync('certutil',['-N','--empty-password','-d','sql:'+profile]);
+  execFileSync('certutil',['-A','-d','sql:'+profile,'-n','widget-qa','-t','C,,','-i',process.env.QA_TLS_CERT_FILE]);
+  browser=await firefox.launchPersistentContext(profile,{viewport:{width:390,height:844}});
+ }else browser=await ({chromium,webkit}[engine]).launch();
  try{
-  const page=await browser.newPage({viewport:{width:390,height:844}});
+  const page=profile?await browser.newPage():await browser.newPage({viewport:{width:390,height:844}});
   await page.goto(allowed);
   await page.waitForSelector('#ai-sales-launcher-'+id);
   // Closed shadow roots are intentionally opaque to page selectors. Keyboard reaches launcher.
@@ -38,5 +47,5 @@ try{
   assert.equal(page.frames().some(f=>f.url()===origin+'/embed/'+id),false,'unauthorized frame must not remain');
   assert.equal(await page.getByText('Hosted fallback',{exact:true}).count(),1);
   console.log(engine+' unauthorized fallback PASS');
- }finally{await browser.close();}
+ }finally{await browser.close();if(profile)rmSync(profile,{recursive:true,force:true});}
 }finally{for(const s of servers)s.close();}
