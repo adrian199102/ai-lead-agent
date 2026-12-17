@@ -30,16 +30,21 @@ jobs:
       - name: Prepare isolated HTTPS origins
         run: |
           echo '127.0.0.1 widget.example.test widget-qa.example.test' | sudo tee -a /etc/hosts
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout /tmp/widget-qa.key -out /tmp/widget-qa.crt -subj '/CN=widget.example.test' -addext 'subjectAltName=DNS:widget.example.test,DNS:widget-qa.example.test' -addext 'basicConstraints=critical,CA:TRUE'
-          sudo cp /tmp/widget-qa.crt /usr/local/share/ca-certificates/widget-qa.crt
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout /tmp/widget-ca.key -out /tmp/widget-ca.crt -subj '/CN=Widget QA Root' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign'
+          openssl req -new -newkey rsa:2048 -nodes -keyout /tmp/widget-qa.key -out /tmp/widget-qa.csr -subj '/CN=widget.example.test'
+          printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:widget.example.test,DNS:widget-qa.example.test' > /tmp/widget-qa.ext
+          openssl x509 -req -in /tmp/widget-qa.csr -CA /tmp/widget-ca.crt -CAkey /tmp/widget-ca.key -CAcreateserial -days 1 -out /tmp/widget-qa.crt -extfile /tmp/widget-qa.ext
+          openssl verify -CAfile /tmp/widget-ca.crt -purpose sslserver -verify_hostname widget-qa.example.test /tmp/widget-qa.crt
+          sudo cp /tmp/widget-ca.crt /usr/local/share/ca-certificates/widget-qa.crt
           sudo update-ca-certificates
           mkdir -p "$HOME/.pki/nssdb"
           sudo apt-get install -y libnss3-tools
           certutil -N --empty-password -d sql:"$HOME/.pki/nssdb" || true
-          certutil -A -d sql:"$HOME/.pki/nssdb" -n widget-qa -t 'C,,' -i /tmp/widget-qa.crt
+          certutil -A -d sql:"$HOME/.pki/nssdb" -n widget-qa -t 'C,,' -i /tmp/widget-ca.crt
       - name: Execute browser acceptance
         env:
           QA_BROWSER: ${{ matrix.browser }}
           QA_TLS_KEY_FILE: /tmp/widget-qa.key
           QA_TLS_CERT_FILE: /tmp/widget-qa.crt
+          QA_TLS_CA_FILE: /tmp/widget-ca.crt
         run: node scripts/widget-browser-ci.mjs

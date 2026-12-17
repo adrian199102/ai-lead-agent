@@ -25,7 +25,7 @@ try{
  let browser;
  if(profile){
   execFileSync('certutil',['-N','--empty-password','-d','sql:'+profile]);
-  execFileSync('certutil',['-A','-d','sql:'+profile,'-n','widget-qa','-t','C,,','-i',process.env.QA_TLS_CERT_FILE]);
+  execFileSync('certutil',['-A','-d','sql:'+profile,'-n','widget-qa','-t','C,,','-i',process.env.QA_TLS_CA_FILE]);
   browser=await firefox.launchPersistentContext(profile,{viewport:{width:390,height:844}});
  }else browser=await ({chromium,webkit}[engine]).launch();
  try{
