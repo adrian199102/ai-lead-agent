@@ -99,7 +99,8 @@ export function mountChat(doc,root,status,session,closed){
   function bubble(visitor,text,when){
   const item=add(log,'article');
   item.className=visitor?'visitor':'assistant';
-  add(item,'p',(visitor?'You: ':'Assistant: ')+text);
+  item.setAttribute('aria-label',visitor?'You':'Assistant');
+  add(item,'p',text);
   const stamp=add(item,'time',when.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}));
   stamp.dateTime=when.toISOString();
   log.scrollTop=log.scrollHeight;

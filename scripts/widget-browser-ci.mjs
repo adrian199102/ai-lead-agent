@@ -69,7 +69,7 @@ try{
   assert.equal(await input.inputValue(),'QA inquiry');
   await retry.click();
   const log=frame.getByRole('log');
-  await log.getByText('Assistant: QA reply <b>text</b>',{exact:true}).waitFor({timeout:5000});
+  await log.getByText('QA reply <b>text</b>',{exact:true}).waitFor({timeout:5000});
   assert.equal(await log.locator('p').count(),2);
   assert.equal(await input.isEditable(),true);
   assert.equal(await input.inputValue(),'');
@@ -114,7 +114,7 @@ try{
   await inline.getByRole('button',{name:'Start chat'}).click();
   await inline.getByLabel('Your message').fill('Inline test',{timeout:5000});
   await inline.getByRole('button',{name:'Send message'}).click();
-  await inline.getByRole('log').getByText('Assistant: QA reply <b>text</b>').waitFor({timeout:5000});
+  await inline.getByRole('log').getByText('QA reply <b>text</b>').waitFor({timeout:5000});
   assert.equal(sessions.length,2);
   assert.equal(messages.length,4);
   assert.equal(messages[3].body.message,'Inline test');
