@@ -28,8 +28,10 @@ textarea{resize:none}
 [role=log]{flex:1;min-height:72px;overflow:auto;padding:2px 4px;overscroll-behavior:contain}
 article{max-width:89%;margin:0 0 12px}
 article p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px 12px;background:white;border-radius:14px 14px 14px 3px;box-shadow:0 1px 3px #16344518}
-article.visitor{margin-left:auto;text-align:right}
-.visitor p{text-align:left;background:#08695e;color:white;border-radius:14px 14px 3px 14px}
+article.visitor{margin-right:auto;text-align:left}
+article.assistant{margin-left:auto;text-align:right}
+.assistant p{text-align:left;border-radius:14px 14px 3px 14px}
+.visitor p{text-align:left;background:#08695e;color:white;border-radius:14px 14px 14px 3px}
 time{font-size:11px;color:#516978;padding:0 4px}
 .typing:after{content:"•••";letter-spacing:3px;margin-left:8px}
 @media(prefers-reduced-motion:no-preference){.typing:after{animation:pulse .7s alternate infinite}@keyframes pulse{to{opacity:.25}}}
