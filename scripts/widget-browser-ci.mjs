@@ -80,6 +80,21 @@ try{
   assert.deepEqual(messages[0],{url:origin+'/api/public-chat/message',method:'POST',
    body:{widget_id:id,token,event_key,message:'QA inquiry'}});
   console.log(engine+' consent, simulated delivery failure and retry PASS');
+  await page.setViewportSize({width:320,height:480});
+  await input.fill('We use Salesforce.');
+  await frame.getByRole('button',{name:'Send message'}).click();
+  await log.locator('time').nth(3).waitFor({state:'attached',timeout:5000});
+  assert.equal(sessions.length,1);
+  assert.equal(messages.length,3);
+  assert.equal(messages[2].body.token,token);
+  assert.notEqual(messages[2].body.event_key,event_key);
+  assert.equal(messages[2].body.message,'We use Salesforce.');
+  assert.ok(await log.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight<3));
+  assert.ok(await frame.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const bounds=await (await frame.frameElement()).boundingBox();
+  assert.ok(bounds&&bounds.y>=0&&bounds.y+bounds.height<=480);
+  await page.setViewportSize({width:390,height:844});
+  console.log(engine+' compact screen and second turn PASS');
   await frame.getByRole('button',{name:'Close'}).click();
   await page.waitForFunction(()=>!document.activeElement||document.activeElement.tagName!=='IFRAME');
   console.log(engine+' authorized handshake PASS');

@@ -82,18 +82,30 @@ export function mountChat(doc,root,status,session,closed){
   log.setAttribute('aria-label','Conversation');
   const message=add(add(root,'label','Your message '),'textarea');
   message.maxLength=4000;
-  const send=add(root,'button','Send message');
+  function bubble(visitor,text,when){
+  const item=add(log,'article');
+  item.className=visitor?'visitor':'assistant';
+  add(item,'p',(visitor?'You: ':'Assistant: ')+text);
+  const stamp=add(item,'time',when.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}));
+  stamp.dateTime=when.toISOString();
+  log.scrollTop=log.scrollHeight;
+ }
+ let sentAt;
+ const send=add(root,'button','Send message');
   send.type='button';
   message.focus();
   send.onclick=async()=>{
    if(closed()||send.disabled||!message.value.trim())return;
    message.readOnly=true;send.disabled=true;
-   status.textContent='Sending…';
+   sentAt??=new Date();
+   status.className='typing';
+   status.textContent='Assistant is typing…';
    try{
     const reply=await session.send(message.value);
     if(closed())return;
-    add(log,'p','You: '+message.value);
-    add(log,'p','Assistant: '+reply);
+    bubble(true,message.value.trim(),sentAt);
+    bubble(false,reply,new Date());
+    sentAt=undefined;
     message.value='';message.readOnly=false;
     status.textContent='';send.textContent='Send message';
    }catch{
@@ -101,6 +113,7 @@ export function mountChat(doc,root,status,session,closed){
     status.textContent='Delivery unconfirmed. Retry this message or use the Direct Chat Link.';
     send.textContent='Retry message';
    }
+   status.className='';
    send.disabled=false;
    if(message.readOnly)send.focus();else message.focus();
   };
