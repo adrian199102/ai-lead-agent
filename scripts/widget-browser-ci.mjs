@@ -39,6 +39,47 @@ try{
   const frame=await page.waitForEvent('framenavigated',{predicate:f=>f.url()===origin+'/embed/'+id,timeout:10000}).catch(()=>page.frames().find(f=>f.url()===origin+'/embed/'+id));
   assert.ok(frame,'authorized iframe navigated');
   await frame.getByRole('combobox',{name:'Preferred contact method'}).waitFor({timeout:10000});
+  const sessions=[], messages=[], token='a'.repeat(64);
+  await page.route(origin+'/api/public-chat/**',async route=>{
+   const request=route.request();
+   const session=request.url()===origin+'/api/public-chat/session';
+   const calls=session?sessions:messages;
+   calls.push({url:request.url(),method:request.method(),body:request.postDataJSON()});
+   if(session)return route.fulfill({json:{token}});
+   if(messages.length===1)return route.fulfill({status:503,json:{}});
+   return route.fulfill({json:{result:{out_reply:'QA reply <b>text</b>'}}});
+  });
+  const start=frame.getByRole('button',{name:'Start chat'});
+  await frame.getByLabel('Contact details').fill('qa@example.test');
+  await frame.getByLabel('I agree to share').check();
+  await start.click();
+  await frame.getByText('Enter your contact details and confirm both permissions.').waitFor({timeout:5000});
+  assert.equal(sessions.length,0);
+  await frame.getByLabel('I agree to be contacted').check();
+  await start.click();
+  const input=frame.getByLabel('Your message');
+  await input.fill('QA inquiry',{timeout:5000});
+  assert.deepEqual(sessions,[{url:origin+'/api/public-chat/session',method:'POST',body:{
+   widget_id:id,contact_method:'email',contact_detail:'qa@example.test',contact_consent:true
+  }}]);
+  await frame.getByRole('button',{name:'Send message'}).click();
+  const retry=frame.getByRole('button',{name:'Retry message'});
+  await retry.waitFor({timeout:5000});
+  assert.equal(await input.isEditable(),false);
+  assert.equal(await input.inputValue(),'QA inquiry');
+  await retry.click();
+  const log=frame.getByRole('log');
+  await log.getByText('Assistant: QA reply <b>text</b>',{exact:true}).waitFor({timeout:5000});
+  assert.equal(await log.locator('p').count(),2);
+  assert.equal(await input.isEditable(),true);
+  assert.equal(await input.inputValue(),'');
+  assert.equal(messages.length,2);
+  assert.deepEqual(messages[1],messages[0]);
+  const {event_key}=messages[0].body;
+  assert.match(event_key,/^[a-f0-9-]{36}$/i);
+  assert.deepEqual(messages[0],{url:origin+'/api/public-chat/message',method:'POST',
+   body:{widget_id:id,token,event_key,message:'QA inquiry'}});
+  console.log(engine+' consent, simulated delivery failure and retry PASS');
   await frame.getByRole('button',{name:'Close'}).click();
   await page.waitForFunction(()=>!document.activeElement||document.activeElement.tagName!=='IFRAME');
   console.log(engine+' authorized handshake PASS');
