@@ -14,7 +14,7 @@ export async function GET(_request:Request,{params}:{params:Promise<{widgetId:st
   if(error)return respond('Embedding unavailable',503,deny.headers as Record<string,string>)
   const policy=embedPolicy(data,widgetId)
   if(!policy.allowed)return respond('Embedding unavailable',404,deny.headers as Record<string,string>)
-  const shell=renderFrameShell({widgetId,allowedOrigins:policy.origins,nonce:randomBytes(16).toString('hex')})
+  const shell=renderFrameShell({widgetId,allowedOrigins:policy.origins,inline:new URL(_request.url).searchParams.get('layout')==='inline',nonce:randomBytes(16).toString('hex')})
   return respond(shell.html,200,shell.headers)
  }catch{return respond('Embedding unavailable',503,deny.headers as Record<string,string>)}
 }

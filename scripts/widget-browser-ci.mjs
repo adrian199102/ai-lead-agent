@@ -16,12 +16,12 @@ async function serve(port,handler){const s=https.createServer(tls,handler);serve
 try{
  await serve(9443,(req,res)=>{
   if(req.url==='/direct/'+id){const shell=renderDirectFrameShell({widgetId:id,allowedOrigins:[allowed]});res.writeHead(200,{'Content-Type':'text/html',...shell.headers});res.end(shell.html);return;}
-  if(req.url==='/embed/'+id){const shell=renderFrameShell({widgetId:id,allowedOrigins:[allowed],nonce:'1234567890abcdef1234567890abcdef'});res.writeHead(200,{'Content-Type':'text/html',...shell.headers});res.end(shell.html);return;}
+  if(req.url==='/embed/'+id||req.url==='/embed/'+id+'?layout=inline'){const shell=renderFrameShell({inline:req.url.endsWith('?layout=inline'),widgetId:id,allowedOrigins:[allowed],nonce:'1234567890abcdef1234567890abcdef'});res.writeHead(200,{'Content-Type':'text/html',...shell.headers});res.end(shell.html);return;}
   const name=req.url?.split('/').pop();
   if(req.url==='/widget-preview/'+name&&assets.has(name)){res.writeHead(200,{'Content-Type':'text/javascript',...(name==='frame-session.mjs'?{}:{'Access-Control-Allow-Origin':'*'})});res.end(readFileSync(new URL('../web/widget-drafts/'+name,import.meta.url)));return;}
   res.writeHead(404);res.end();
  });
- for(const port of [8443,8444])await serve(port,(req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});if(req.url==='/direct'){res.end('<!doctype html><iframe title="Direct chat" src="'+origin+'/direct/'+id+'" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>');return;}res.end('<!doctype html><meta name="viewport" content="width=device-width"><a href="'+origin+'/chat/'+id+'">Hosted fallback</a><script async src="'+origin+'/widget-preview/bootstrap.js" data-widget-id="'+id+'"></script>');});
+ for(const port of [8443,8444])await serve(port,(req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});if(req.url==='/inline'){res.end('<!doctype html><iframe title="Website chat" width="100%" height="500" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="'+origin+'/embed/'+id+'?layout=inline"></iframe><a href="'+origin+'/chat/'+id+'" rel="noopener noreferrer" target="_blank">Open chat in a new tab</a>');return;}if(req.url==='/direct'){res.end('<!doctype html><iframe title="Direct chat" src="'+origin+'/direct/'+id+'" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>');return;}res.end('<!doctype html><meta name="viewport" content="width=device-width"><a href="'+origin+'/chat/'+id+'">Hosted fallback</a><script async src="'+origin+'/widget-preview/bootstrap.js" data-widget-id="'+id+'"></script>');});
  const engine=process.env.QA_BROWSER??'chromium';
  const profile=engine==='firefox'?mkdtempSync(join(tmpdir(),'widget-firefox-')):null;
  let browser;
@@ -105,6 +105,26 @@ try{
   assert.equal(page.frames().some(f=>f.url()===origin+'/embed/'+id),false,'unauthorized frame must not remain');
   assert.equal(await page.getByText('Hosted fallback',{exact:true}).count(),1);
   console.log(engine+' unauthorized fallback PASS');
+  await page.goto(allowed+'/inline');
+  const inline=page.frameLocator('iframe');
+  await inline.getByLabel('Contact details').fill('inline@example.test',{timeout:10000});
+  assert.equal(await inline.getByRole('button',{name:'Close'}).count(),0);
+  await inline.getByLabel('I agree to share').check();
+  await inline.getByLabel('I agree to be contacted').check();
+  await inline.getByRole('button',{name:'Start chat'}).click();
+  await inline.getByLabel('Your message').fill('Inline test',{timeout:5000});
+  await inline.getByRole('button',{name:'Send message'}).click();
+  await inline.getByRole('log').getByText('Assistant: QA reply <b>text</b>').waitFor({timeout:5000});
+  assert.equal(sessions.length,2);
+  assert.equal(messages.length,4);
+  assert.equal(messages[3].body.message,'Inline test');
+  await page.goto('https://widget-qa.example.test:8444/inline');
+  assert.equal(await inline.locator('#widget-config').count(),0);
+  assert.equal(await page.getByRole('link').getAttribute('href'),origin+'/chat/'+id);
+  await page.goto(origin+'/embed/'+id+'?layout=inline');
+  await page.getByText('Embedding unavailable').waitFor({timeout:5000});
+  assert.equal(sessions.length,2);
+  console.log(engine+' inline chat, denied origin and standalone rejection PASS');
   await page.goto(allowed+'/direct');
   await page.frameLocator('iframe').getByRole('heading',{name:'Website chat'}).waitFor();
   assert.equal(await page.frameLocator('iframe').getByRole('link',{name:'Open chat in a new tab'}).getAttribute('href'),'/chat/'+id);

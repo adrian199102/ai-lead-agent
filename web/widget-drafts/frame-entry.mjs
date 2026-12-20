@@ -6,7 +6,21 @@ export function startFrame(hostWindow,doc){
  if(!status||!button||!config)return null;
  let controller,session,disposed=false,container;
  try{
-  const {widgetId,allowedOrigins}=JSON.parse(config.textContent);
+  const {widgetId,allowedOrigins,inline}=JSON.parse(config.textContent);
+  // Inline frames rely on the server's exact frame-ancestors policy. No parent messaging.
+  if(inline===true){
+   if(hostWindow.parent===hostWindow){
+    status.textContent='Embedding unavailable';
+    return null;
+   }
+   button.remove();
+   session=createFrameSession(widgetId);
+   container=doc.createElement('section');
+   status.after(container);
+   mountChat(doc,container,status,session,()=>disposed);
+   hostWindow.addEventListener('pagehide',dispose,{once:true});
+   return {dispose};
+  }
   controller=attachFrame({hostWindow,widgetId,allowedOrigins,onReady(){
    button.disabled=false;
    controller.resize(480);
@@ -19,7 +33,7 @@ export function startFrame(hostWindow,doc){
  if(!controller){status.textContent='Embedding unavailable';return null;}
  function close(){controller.close();dispose();}
  function dispose(){
-  disposed=true;session?.dispose();container?.remove();controller.dispose();
+  disposed=true;session?.dispose();container?.remove();controller?.dispose();
   button.removeEventListener('click',close);hostWindow.removeEventListener('pagehide',dispose);
  }
  button.addEventListener('click',close);hostWindow.addEventListener('pagehide',dispose,{once:true});

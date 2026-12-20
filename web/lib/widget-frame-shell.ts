@@ -1,10 +1,10 @@
 import {normalizeWidgetOrigins,widgetFrameAncestors} from './widget-origins';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Server-only rendering contract. The nonce must come from a cryptographic RNG.
-export function renderFrameShell({widgetId,allowedOrigins,nonce}:{widgetId:string;allowedOrigins:unknown;nonce:string}){
+export function renderFrameShell({widgetId,allowedOrigins,nonce,inline=false}:{widgetId:string;allowedOrigins:unknown;nonce:string;inline?:boolean}){
  const origins=normalizeWidgetOrigins(allowedOrigins);
  if(!uuid.test(widgetId)||!origins?.length||typeof nonce!=='string'||!/^[a-f0-9]{32}$/.test(nonce))throw new TypeError('Invalid frame shell policy');
- const config=JSON.stringify({widgetId,allowedOrigins:origins}).replace(/</g,'\\u003c');
+ const config=JSON.stringify({widgetId,allowedOrigins:origins,...(inline?{inline:true}:{})}).replace(/</g,'\\u003c');
  const csp=[widgetFrameAncestors(origins),"default-src 'none'","connect-src 'self'","style-src 'nonce-"+nonce+"'","script-src 'nonce-"+nonce+"' 'strict-dynamic'","base-uri 'none'","form-action 'none'","object-src 'none'"].join('; ');
  const styles=`*{box-sizing:border-box}
 body{margin:0;background:#f5f8fa;color:#183342;font:14px/1.45 system-ui,sans-serif}

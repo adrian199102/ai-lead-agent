@@ -24,7 +24,7 @@ export function WidgetInstallation({widgetId,enabled}:{widgetId:string;enabled:b
  const link=origin+'/chat/'+widgetId
  const examples=[
  {title:'Floating Chat — preview example',description:'Add a chat button that stays visible as customers browse your website.',code:'<script async src="'+origin+'/widget-preview/bootstrap.js" data-widget-id="'+widgetId+'"></script>'},
- {title:'Embedded Chat — preview example',description:'Place your AI Sales Agent directly within a page on your website.',code:'<iframe src="'+origin+'/embed-direct/'+widgetId+'" title="Website chat" width="100%" height="500" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>'}]
+ {title:'Embedded Chat — preview example',description:'Show chat within an authorized page. Keep the link below the frame so visitors can still open chat if your site blocks it.',code:'<iframe src="'+origin+'/embed/'+widgetId+'?layout=inline" title="Website chat" width="100%" height="500" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>\n<a href="'+link+'" target="_blank" rel="noopener noreferrer">Open chat in a new tab</a>'}]
  return <>
  <section className="mt-6 space-y-3 rounded-lg border p-4" aria-labelledby="chat-platform-heading">
  <h3 id="chat-platform-heading" className="font-semibold">Choose your platform</h3>
