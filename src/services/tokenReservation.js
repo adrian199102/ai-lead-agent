@@ -1,5 +1,6 @@
-// Local model-aware estimate; provider framing is not a certified upper bound.
-const supportedModels=new Set(['gpt-4.1-mini','gpt-4.1-mini-2025-04-14'])
+import { SALES_MODEL } from './salesModel.js'
+// o200k_base is a local proxy for Luna pending hosted usage calibration; provider framing is not a certified upper bound.
+const supportedModels=new Set([SALES_MODEL,'gpt-4.1-mini','gpt-4.1-mini-2025-04-14'])
 let encoderPromise
 async function loadEncoder(){
   encoderPromise??=Promise.all([import('js-tiktoken/lite'),import('js-tiktoken/ranks/o200k_base')]).then(([{Tiktoken},ranks])=>new Tiktoken(ranks.default))

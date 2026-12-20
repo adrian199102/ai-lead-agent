@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { estimateTokenReservation } from '../src/services/tokenReservation.js'
 
-const request=(content,model='gpt-4.1-mini')=>({model,max_completion_tokens:500,response_format:{type:'json_object'},messages:[{role:'system',content:'Answer only from approved business facts.'},{role:'user',content}]})
+const request=(content,model='gpt-6-luna')=>({model,max_completion_tokens:500,response_format:{type:'json_object'},messages:[{role:'system',content:'Answer only from approved business facts.'},{role:'user',content}]})
 const bytes=r=>Buffer.byteLength(JSON.stringify(r),'utf8')+256+r.max_completion_tokens
 
 test('supported models use real tokenizer and reserve completion and framing margin',async()=>{
- for(const model of ['gpt-4.1-mini','gpt-4.1-mini-2025-04-14']){
+ for(const model of ['gpt-6-luna','gpt-4.1-mini','gpt-4.1-mini-2025-04-14']){
   const r=request('CRM implementation and email marketing automation. '.repeat(30),model)
   const n=await estimateTokenReservation(r)
   assert.ok(Number.isSafeInteger(n))

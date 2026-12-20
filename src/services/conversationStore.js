@@ -1,5 +1,6 @@
+import { SALES_MODEL } from './salesModel.js'
 // Create a fresh store for each request; never share it across requests.
-export function createConversationStore(db,{model='gpt-4.1-mini',clock=Date.now,guardrailsEnabled=false,salesDecisionsEnabled=false}={}) {
+export function createConversationStore(db,{model=SALES_MODEL,clock=Date.now,guardrailsEnabled=false,salesDecisionsEnabled=false}={}) {
  const pending=new Map()
  async function rpc(name,args){
   const {data,error}=await db.rpc(name,args)
