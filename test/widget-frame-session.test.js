@@ -101,6 +101,8 @@ test('consent gates the form and the transcript uses plain text only',async()=>{
   input.value='<img>';
   await nodes.find(n=>n.textContent==='Send message').onclick();
   assert.equal(calls[1],'<img>');
-  assert.ok(nodes.some(n=>n.textContent==='Assistant: <b>reply</b>'));
+  assert.ok(nodes.some(n=>n.textContent==='<b>reply</b>'));
+  assert.ok(nodes.some(n=>n.textContent==='<img>'));
+  assert.ok(!nodes.some(n=>n.tag==='p' && /^(You|Assistant): /.test(n.textContent)));
   assert.equal(input.value,'');
 });
