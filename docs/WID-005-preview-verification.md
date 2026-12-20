@@ -1,6 +1,16 @@
 # WID-005 preview verification | 20 December 2026
 
-**Dashboard acceptance pending.** [Preview dashboard](https://ai-lead-agent-iyec6j0x3-adriangraven02-9841.vercel.app/dashboard) at `3b0ecc384fc9df580abbd5190c6fca29b338f20a`. Deployment `dpl_7fxkkGbQgkrMm5r7RSG9Gz4oSdyF` reached READY with target null. The initial build was skipped by the web path filter. Only the replacement build overrode it.
+## Layout accepted • 20 December 2026
+
+[Current preview](https://ai-lead-agent-kt89l9rws-adriangraven02-9841.vercel.app/dashboard) at `61c51b2e13d19feeedfd753dd2c76441ffa49bea`. The user accepted Website Chat controls → Choose your platform → Connect Your AI Sales Agent → Authorized Websites. All four CI workflows passed. This approval covers layout only.
+
+- An isolated component harness with simulated React hooks checked eight platform choices, seven help destinations, fallback text, three mocked clipboard writes and the manual copy message. Owner, admin and viewer checks passed for two synthetic workspace inputs, including widget IDs, control visibility and navigation flags. Server-side role conditions were reviewed separately.
+- Direct help URL checks reached WordPress, Shopify, Wix, Squarespace, Webflow and WhatsApp help centers. Facebook redirected to sign-in. These are general resources. Actual installation compatibility remains unverified.
+- Hosted dashboard checks remain open below. Keep preview embedding disabled and production on hold. Native messaging remains separate.
+
+## Earlier preview evidence
+
+[Preview dashboard](https://ai-lead-agent-iyec6j0x3-adriangraven02-9841.vercel.app/dashboard) at `3b0ecc384fc9df580abbd5190c6fca29b338f20a`. Deployment `dpl_7fxkkGbQgkrMm5r7RSG9Gz4oSdyF` reached READY with target null. The initial build was skipped by the web path filter. Only the replacement build overrode it.
 
 - GitHub reported success for Node qualification, frontend build, ICE full database integration and ICE reservation concurrency. Both tests in `test/widget-platform-guidance.test.js` passed locally.
 - An isolated Node check of transpiled WidgetInstallation with simulated hooks, JSX and clipboard passed all eight selector mappings, seven help host mappings, Direct Chat Link fallback, three copy payloads and unavailable clipboard feedback. No live link or browser clipboard acceptance yet.
