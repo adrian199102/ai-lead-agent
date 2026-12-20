@@ -13,3 +13,10 @@ test('platform guidance preserves safe fallback and external link isolation',()=
  assert.ok(source.includes('If embedding is unavailable, use the Direct Chat Link'));
  assert.ok(source.includes('href={help[guide.id]} target="_blank" rel="noopener noreferrer"'));
 });
+
+test('platform selection precedes installation instructions and copy actions',()=>{
+ const selector=source.indexOf('<select id="chat-platform"');
+ const connect=source.indexOf('>Connect Your AI Sales Agent</h3>');
+ assert.ok(selector>source.indexOf('>Choose your platform</h3>') && source.includes('>Choose your platform</h3>'));
+ assert.ok(selector<connect && connect<source.indexOf('>Copy Direct Chat Link</button>'));
+});

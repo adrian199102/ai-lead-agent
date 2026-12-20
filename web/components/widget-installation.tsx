@@ -25,7 +25,17 @@ export function WidgetInstallation({widgetId,enabled}:{widgetId:string;enabled:b
  const examples=[
  {title:'Floating Chat — preview example',description:'Add a chat button that stays visible as customers browse your website.',code:'<script async src="'+origin+'/widget-preview/bootstrap.js" data-widget-id="'+widgetId+'"></script>'},
  {title:'Embedded Chat — preview example',description:'Place your AI Sales Agent directly within a page on your website.',code:'<iframe src="'+origin+'/embed-direct/'+widgetId+'" title="Website chat" width="100%" height="500" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>'}]
- return <section className="mt-6 space-y-4 border-t pt-4" aria-label="Connect Your AI Sales Agent">
+ return <>
+ <section className="mt-6 space-y-3 rounded-lg border p-4" aria-labelledby="chat-platform-heading">
+ <h3 id="chat-platform-heading" className="font-semibold">Choose your platform</h3>
+ <label htmlFor="chat-platform" className="block text-sm font-medium">Where will customers find your chat?</label>
+ <select id="chat-platform" value={platform} onChange={e=>setPlatform(e.target.value)} className="w-full rounded-lg border bg-white p-2 text-sm">{guides.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select>
+ <p className="text-sm"><strong>Suggested option:</strong> {guide.method}</p>
+ <p className="text-sm text-slate-600">{guide.steps}</p>
+ {help[guide.id]&&<a href={help[guide.id]} target="_blank" rel="noopener noreferrer" className="text-sm text-indigo-700 underline">Official platform help center</a>}
+ <p className="text-sm text-slate-600">Platform support depends on your plan, permissions and website security settings. These are preliminary setup guides, not verified platform compatibility. If embedding is unavailable, use the Direct Chat Link. Do not install preview code on customer websites.</p>
+ </section>
+ <section className="mt-6 space-y-4 border-t pt-4" aria-label="Connect Your AI Sales Agent">
  <h3 className="font-semibold">Connect Your AI Sales Agent</h3>
  <p className="text-sm text-slate-600">Direct Chat Link: {enabled?'Enabled':'Disabled'}. Share only after your chat is ready.</p>
  <a href={link} target="_blank" rel="noopener noreferrer" className="block break-all text-sm text-indigo-700 underline">{link}</a>
@@ -33,15 +43,7 @@ export function WidgetInstallation({widgetId,enabled}:{widgetId:string;enabled:b
  <p className="text-sm text-amber-800">Embedded installation examples are for development reference only. Do not install on customer websites. Live embedded conversations are not available yet.</p>
  {examples.map(item=><div key={item.title} className="space-y-2 rounded-lg border p-3"><h4 className="text-sm font-semibold">{item.title}</h4><p className="text-sm text-slate-600">{item.description}</p><pre className="whitespace-pre-wrap break-all rounded bg-slate-100 p-3 text-xs">{item.code}</pre><button type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>void copy(item.code,item.title)}>Copy Installation Code</button></div>)}
  <p className="text-sm text-slate-600">Add your website address under Authorized Websites before embedding. For social media, messaging apps or websites that block embedded chat, use the Direct Chat Link instead.</p>
- <div className="space-y-3 rounded-lg border p-4">
- <h4 className="font-semibold">Choose your platform</h4>
- <label htmlFor="chat-platform" className="block text-sm font-medium">Where will customers find your chat?</label>
- <select id="chat-platform" value={platform} onChange={e=>setPlatform(e.target.value)} className="w-full rounded-lg border bg-white p-2 text-sm">{guides.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select>
- <p className="text-sm"><strong>Suggested option:</strong> {guide.method}</p>
- <p className="text-sm text-slate-600">{guide.steps}</p>
- {help[guide.id]&&<a href={help[guide.id]} target="_blank" rel="noopener noreferrer" className="text-sm text-indigo-700 underline">Official platform help center</a>}
- <p className="text-sm text-slate-600">Platform support depends on your plan, permissions and website security settings. These are preliminary setup guides, not verified platform compatibility. If embedding is unavailable, use the Direct Chat Link. Do not install preview code on customer websites.</p>
- </div>
  <p role="status" aria-live="polite" className="text-sm text-slate-600">{copyStatus}</p>
  </section>
+ </>
 }
