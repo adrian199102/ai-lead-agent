@@ -1,0 +1,44 @@
+accept_workspace_invitation(p_invitation_id uuid)|f|t|t
+admit_self_service_recovery(p_email_hash text, p_ip_hash text)|f|f|t
+append_and_assess_inbound_message(p_business_id uuid, p_lead_id uuid, p_event_key text, p_payload_hash text, p_message text, p_budget text, p_timeline text)|f|f|t
+append_assess_and_reply_inbound_message(p_business_id uuid, p_lead_id uuid, p_event_key text, p_payload_hash text, p_message text, p_budget text, p_timeline text)|f|f|t
+append_assess_and_reply_inbound_message_authorized(p_user_id uuid, p_session_id uuid, p_business_id uuid, p_lead_id uuid, p_event_key text, p_payload_hash text, p_message text, p_budget text, p_timeline text)|f|f|t
+append_inbound_lead_message(p_business_id uuid, p_lead_id uuid, p_event_key text, p_payload_hash text, p_message text)|f|f|t
+authorize_ice_handover(p_lease_id uuid)|f|f|t
+authorize_workspace_password_reset(p_business_id uuid, p_requester_id uuid, p_target_id uuid)|f|f|t
+check_backend_active_session(p_user_id uuid, p_session_id uuid)|f|f|t
+check_current_active_session()|f|t|f
+close_abandoned_api_extraction(p_business_id uuid, p_user_id uuid, p_session_id uuid, p_operation text, p_event_key text, p_reason text)|f|f|t
+complete_conversation_turn(p_lease_id uuid, p_message text, p_reply text, p_budget text, p_timeline text, p_input_tokens integer, p_output_tokens integer, p_processing_time_ms integer, p_model text, p_requires_human_review boolean)|f|f|t
+complete_guarded_ice_turn(p_lease_id uuid, p_message text, p_reply text, p_budget text, p_timeline text, p_input_tokens integer, p_output_tokens integer, p_processing_time_ms integer, p_model text, p_requires_human_review boolean, p_productive boolean, p_fallback boolean, p_denial_reason text)|f|f|t
+complete_guarded_ice_turn_with_sales_decision(p_lease_id uuid, p_message text, p_reply text, p_budget text, p_timeline text, p_input_tokens integer, p_output_tokens integer, p_processing_time_ms integer, p_model text, p_requires_human_review boolean, p_productive boolean, p_fallback boolean, p_denial_reason text, p_sales_action text, p_sales_reason text)|f|f|t
+create_business_workspace(p_name text)|f|t|t
+create_qualified_lead(p_business_id uuid, p_event_key text, p_payload_hash text, p_name text, p_phone text, p_message text, p_budget text, p_timeline text)|f|f|t
+create_qualified_lead_authorized(p_user_id uuid, p_session_id uuid, p_business_id uuid, p_event_key text, p_payload_hash text, p_name text, p_phone text, p_message text, p_budget text, p_timeline text)|f|f|t
+get_conversation_context(p_lease_id uuid)|f|f|t
+get_widget_embed_policy(p_widget_id uuid)|f|f|t
+inspect_api_extraction(p_business_id uuid, p_operation text, p_event_key text)|f|f|t
+invite_workspace_member(p_business_id uuid, p_email text, p_role text)|f|t|t
+list_business_knowledge(p_business_id uuid)|f|t|t
+list_ice_monitoring(p_business_id uuid)|f|t|t
+list_sales_decision_monitoring(p_business_id uuid)|f|t|t
+list_workspace_members(p_business_id uuid)|f|t|t
+manage_human_follow_up(p_business_id uuid, p_lead_id uuid, p_action text, p_question text, p_response text, p_assigned_to uuid, p_due_at timestamp with time zone)|f|t|t
+record_sales_outcome(p_id uuid, p_business_id uuid, p_lead_id uuid, p_outcome text, p_evidence text)|f|t|f
+release_conversation_turn(p_lease_id uuid)|f|f|t
+remove_workspace_member(p_business_id uuid, p_user_id uuid)|f|t|t
+require_ice_guardrails(p_widget_id uuid)|f|f|t
+reserve_api_extraction(p_business_id uuid, p_user_id uuid, p_session_id uuid, p_operation text, p_event_key text, p_payload_hash text, p_lead_id uuid)|f|f|t
+reserve_conversation_turn(p_widget_id uuid, p_token_hash text, p_event_key text, p_message text)|f|f|t
+reserve_guarded_conversation_turn(p_widget_id uuid, p_token_hash text, p_event_key text, p_message text)|f|f|t
+reserve_ice_model_attempt(p_lease_id uuid, p_tokens integer)|f|f|t
+sales_outcome_metrics(p_business_id uuid)|f|t|f
+save_business_knowledge(p_business_id uuid, p_id uuid, p_category text, p_title text, p_content text, p_active boolean)|f|t|t
+set_business_currency(p_business_id uuid, p_currency_code text)|f|t|t
+set_business_qualification_rules(p_business_id uuid, p_required_fields text[])|f|t|t
+set_widget_allowed_origins(p_business_id uuid, p_origins text[])|f|t|f
+submit_qualification_review(p_business_id uuid, p_lead_id uuid, p_action text, p_note text)|f|t|t
+update_workspace_member_role(p_business_id uuid, p_user_id uuid, p_role text)|f|t|t
+website_chat_copy_contact()|f|f|t
+website_chat_send(p_widget_id uuid, p_token_hash text, p_event_key text, p_message text, p_budget text, p_timeline text)|f|f|t
+website_chat_start(p_widget_id uuid, p_token_hash text, p_contact_method text, p_contact_detail text, p_contact_consent boolean)|f|f|t
