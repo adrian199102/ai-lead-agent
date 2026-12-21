@@ -38,3 +38,10 @@ Status: development foundation; Paddle selected by operator on 2026-12-21. No li
 ## Deployment gates
 
 Controlled non-billing pilot safety gates remain from release-gates.md. Before paid/public launch: verify sandbox start/expire trial, quota atomicity, tenant isolation, checkout amount/currency, invalid signatures, replay/out-of-order webhook, payment success/failure, renewal/cancellation, customer portal and refund/chargeback dispositions. Then review and approve hosted migrations; configure live Paddle only with operator approval. No production traffic activated.
+
+## Sandbox setup checkpoint — 2026-12-21
+
+- Operator created sandbox Starter monthly product/price ($29 USD, quantity 1, no Paddle trial); not approved live pricing. Preview Vercel API key (Secret) and frontend client token configured. Three missing non-secret configuration keys created for feature-branch Preview only; verified all five keys present. No values of credentials read or printed.
+- `paddleSandboxCatalog.js` implements read-only catalog validation against Paddle Sandbox API, requiring sandbox key, preview on Vercel, verified price/product active, exact base price, monthly interval, no provider trial, quantity 1, no overrides. Tested with mocked responses; actual key/price verification from hosted runtime still pending. No write/payment endpoint exists.
+- `supabase/drafts/part13_trial_foundation.sql` is an unapplied candidate: private RLS-denied owner claims and workspace trial periods, confirmed owner/active session only, exactly 336 hours, retry stable, unique owner claim, foreign tenant/revoked session denied. No backfill and no automatic trial start in deployed app. Billing entitlement usage reservation, webhook state, checkout and UI remain pending; one trial per auth user ID does not prevent abuse across newly registered identities. Enforce onboarding and aggregate cost limits before activation.
+- Dedicated disposable PostgreSQL 17 CI replays verified production schema then tests candidate trial RPC. Never apply test data or stubs to hosted DB. Explicit approval required before hosted migration.
