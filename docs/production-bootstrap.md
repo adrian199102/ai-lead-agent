@@ -88,3 +88,15 @@ Other migration-directory files not selected (duplicates/alternate historical ca
 - Candidate installation order: `supabase/production-bootstrap/legacy-baseline.sql`, exactly 40 rows of `manifest.tsv` in order, then `post-replay-acl.sql`. Scripts in `.github/workflows/production-bootstrap.yml` that create platform Auth stubs are for disposable CI only; never execute them on hosted Supabase. Two historical data backfills affect only existing businesses/sessions; the clean database remains empty after replay. No copied QA data.
 - Limitation: PostgreSQL rehearsal models platform Auth functions/roles; it is not actual hosted Supabase Auth/PostgREST verification. Public catalog fingerprint excludes private-schema function definitions and ACLs, platform schemas, default privileges and API exposure config; verify those on hosted production and run tenant isolation/smoke tests before activation. Production recheck still zero public application tables and zero Auth users.
 - **Pending explicit hosted schema installation approval.** Do not connect production Vercel environment, create users, or activate traffic as part of schema installation.
+
+## Hosted installation checkpoint — 2026-12-21
+
+- Operator instructed proceeding after explicit request to install validated commit `a4d18217feeb4bb83ede08ff1b70977ca850c05a`. All 40 pinned file blobs and SQL hashes reverified against hosted development history. Initial production project was ACTIVE_HEALTHY with zero public tables and migrations.
+- Applied legacy baseline plus first four historical migrations using Supabase migration API on production ref `sxtqlsbdhwppusilpfyg`. Verified hosted migration ledger:
+  - 20261221104852 prod_bootstrap_legacy_baseline
+  - 20261221104901 prod_replay_20261122122328_secure_existing_tables_and_tenant_foundation
+  - 20261221104904 prod_replay_20261122122436_transactional_qualified_lead_rpc
+  - 20261221104907 prod_replay_20261122122636_tenant_scoped_read_policies
+  - 20261221104910 prod_replay_20261123114232_workspace_invitation_roles
+- Fifth migration, hosted-source version `20261123121120_workspace_member_management_rbac`, returned `status: declined`; stop, do not retry/bypass without operator approval. This creates scoped workspace member management RPCs, including authorized member removal; it does not execute any removal. Verified only five migration ledger rows and eight empty RLS-enabled public tables after stop. Resume at fifth historical file after fresh explicit approval and ledger/hash checks; do not reapply completed steps.
+- No production traffic, data import, env changes or paid upgrade. Hosted schema, catalog and security verification still incomplete.
