@@ -1,0 +1,40 @@
+# Part 13 — Subscription management and monetization
+
+Status: development foundation; Paddle selected by operator on 2026-12-21. No live provider account, API credentials, products, prices, charges, trial grants, production change or customer activation created.
+
+## Proposed launch policy (prices and quotas subject to operator validation)
+
+- Workspace trial: 14 days, no payment method required, initiated on the server after verified owner onboarding; one trial per verified owner identity, not an unlimited trial per newly created workspace. Store UTC start/end; do not refresh after sign-out, retry or workspace recreation. Anti-abuse and invite controls required.
+- Proposed 100 AI conversations, with explicit definition of distinct admitted session plus actual model/token spend ceiling; protect all cost-bearing entry points (website chat and direct lead/API extraction) against quota sharing/bypass. Existing ICE per-session limits remain unchanged. Do not grant trial or paid access based on client state.
+- Expired trial or exhausted quota: stop billable work; preserve authorized read-only access subject to retention rules. Do not silently charge.
+- Paid plans: operator must approve final currency, price, billing period, included workspace/agent limits and usage based on cost. Initial figures are estimates, not live prices. No additional LLM.
+- Payment provider: Paddle Billing, hosted checkout, sandbox first. Merchant onboarding and domain verification pending; no card data stored in app. Paddle subscription trialing is distinct from our application-owned no-card trial.
+
+## Implementation stages
+
+| ID | Scope | State |
+|---|---|---|
+| SUB-001 | Private subscription plan/entitlement persistence, verified owner admission | Design pending SQL |
+| SUB-002 | 14-day durable trial and claimant uniqueness | Design |
+| SUB-003 | Atomic per-workspace usage admission, no duplicate debit, fail closed | Pure decision helper only |
+| SUB-004 | Backend Paddle sandbox checkout with server-created transaction and allowed price IDs | Pending |
+| SUB-005 | Raw-body signature primitive and unit checks; webhook persistence | Signature primitive implemented; endpoint and persistence pending |
+| SUB-006 | Verified completed checkout and subscription linkage | Pending |
+| SUB-007 | Renewal period and idempotent event state transitions | Pending |
+| SUB-008 | Delinquency, expiry, paused/canceled, retry and recovery | Pure helper only |
+| SUB-009 | Billing UI and customer portal, owner-only access | Pending |
+| SUB-010 | Revenue reporting, reconciliation, alerting, launch gate | Pending |
+
+## Billing security contract
+
+- App-owned private schema stores plans, entitlements, usage reservations and event ledger, denies anonymous/authenticated writes. Billing management uses verified active session, workspace owner authorization and locked membership; server owns plan mapping. No QA bypass in production. Never grant paid access from client redirects, URL, browser callbacks or client-specified custom_data alone.
+- Checkout attempts are server-owned, scoped to a workspace and verified owner. Create transaction on backend using an allowlisted Paddle price and correlation reference; record expected transaction/customer linkage. One active subscription per agreed billing account; provider IDs unique. Treat signed webhook identifiers as provider assertions, not tenant authorization. Reconcile against a server-created checkout or already-bound subscription and verified paid period before granting access. Reject unknown prices, quantity/currency mismatches, duplicate or mismatched bindings.
+- Verify exact raw bytes and Paddle-Signature with destination secret before parsing; enforce bounded request size and timestamp tolerance. Store unique event_id and occurred_at; process updates under subscription lock transaction, duplicate no-op, out-of-order events cannot revive stale entitlement. Resolve equal timestamps or uncertain state through authoritative provider API without granting access. Verify successful payment and recurring price; subscription.created alone is not confirmation of payment. Handle active/past_due/paused/canceled and renewal; application trial is separate. On failure deny new billable actions, allow permitted existing read access.
+- `src/services/paddleWebhookSignature.js` and `src/services/billingEntitlement.js` are dependency-free pure primitives with Node tests; they are NOT wired into the application, have no live billing effects, and do not replace atomic reservation, webhook deduplication or tenant authorization.
+- Existing costly entry points in server.js: website-chat conversation orchestration, /v1/leads/qualify and authorized inbound message route. Enforce atomic quota checks before model work at authoritative database reservation paths, not UI-only middleware. Preserve idempotent replays and existing ICE admission. Keep dev QA unchanged until isolated preview rollout.
+- Paddle credentials server-side, environment-scoped separate sandbox/live, no secret in git or NEXT_PUBLIC variables; checkout client token is public only in its intended environment. Signed webhook endpoint disabled until sandbox flow validated. Never copy QA accounts or provider IDs to prod.
+- Official references: https://developer.paddle.com/webhooks/about/signature-verification/ ; https://developer.paddle.com/webhooks/subscriptions/subscription-created/ ; https://developer.paddle.com/webhooks/subscriptions/subscription-activated/ ; https://developer.paddle.com/webhooks/subscriptions/subscription-past-due/ .
+
+## Deployment gates
+
+Controlled non-billing pilot safety gates remain from release-gates.md. Before paid/public launch: verify sandbox start/expire trial, quota atomicity, tenant isolation, checkout amount/currency, invalid signatures, replay/out-of-order webhook, payment success/failure, renewal/cancellation, customer portal and refund/chargeback dispositions. Then review and approve hosted migrations; configure live Paddle only with operator approval. No production traffic activated.
