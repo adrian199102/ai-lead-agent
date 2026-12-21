@@ -72,6 +72,7 @@ jobs:
             echo "Replaying hosted version $version from $file"
             psql -X -v ON_ERROR_STOP=1 -f "$file"
           done < supabase/production-bootstrap/manifest.tsv
+          psql -X -v ON_ERROR_STOP=1 -f supabase/production-bootstrap/post-replay-acl.sql
       - name: Verify empty data and deny by default
         shell: bash
         run: |
