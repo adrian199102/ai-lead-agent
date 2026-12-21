@@ -1,3 +1,6 @@
+import { verifySandboxStarterCatalog } from './src/services/paddleSandboxCatalog.js'
+import { startSandboxCheckout, sandboxPreview } from './src/services/paddleSandboxCheckout.js'
+import { receiveSandboxEvent } from './src/services/paddleSandboxEvents.js'
 import { reserveApiExtraction } from './src/services/apiExtractionAdmission.js'
 import { verifyActiveSession } from './src/services/activeSession.js'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +13,7 @@ import { createConversationStore } from './src/services/conversationStore.js'
 import { qualificationAgent } from './src/agents/qualificationAgent.js'
 import { qualifyNewLead, payloadHash } from './src/services/leads.js'
 
-export function buildApp({ extract = qualificationAgent, db, env = process.env } = {}) {
+export function buildApp({ extract = qualificationAgent, db, env = process.env, paddleFetch = fetch } = {}) {
   const fastify = Fastify({ logger: env.NODE_ENV !== 'test' })
   const messageSchema = {
     type: 'object', required: ['message'], additionalProperties: false,
@@ -38,6 +41,46 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env }
   }
 
   fastify.get('/', async () => ({ status: 'AI Agent Running' }))
+
+  // Sandbox only. Catalog is read-only; checkout/webhook remain off by default.
+  const billingBody={type:'object',additionalProperties:false,required:['business_id'],properties:{business_id:{type:'string',format:'uuid'}}}
+  async function billingOwner(request,reply) {
+    reply.header('Cache-Control','no-store')
+    if(!sandboxPreview(env)) return reply.code(404).send({error:'Not found'})
+    const auth=await verifyActiveSession(db,request.headers.authorization)
+    if(auth.status!==200) return reply.code(auth.status).send({error:auth.status===401?'Unauthorized':'Authentication unavailable'})
+    if(!auth.user.email_confirmed_at) return reply.code(403).send({error:'Forbidden'})
+    try {
+      const {data,error}=await db.from('business_memberships').select('role').eq('business_id',request.body.business_id).eq('user_id',auth.user.id).maybeSingle()
+      if(error) return reply.code(503).send({error:'Billing unavailable'})
+      if(data?.role!=='owner') return reply.code(403).send({error:'Forbidden'})
+      return auth
+    } catch {return reply.code(503).send({error:'Billing unavailable'})}
+  }
+  fastify.post('/v1/billing/sandbox/catalog',{schema:{body:billingBody}},async(request,reply)=>{
+    const auth=await billingOwner(request,reply)
+    if(reply.sent) return
+    try {
+      const catalog=await verifySandboxStarterCatalog({env,fetchImpl:paddleFetch})
+      return reply.send({catalog})
+    } catch {return reply.code(503).send({error:'Sandbox catalog unavailable'})}
+  })
+  fastify.post('/v1/billing/sandbox/checkout',{schema:{body:billingBody}},async(request,reply)=>{
+    if(env.PADDLE_SANDBOX_CHECKOUT_ENABLED!=='true') return reply.code(404).header('Cache-Control','no-store').send({error:'Not found'})
+    const auth=await billingOwner(request,reply)
+    if(reply.sent) return
+    const result=await startSandboxCheckout({db,env,auth,businessId:request.body.business_id,fetchImpl:paddleFetch})
+    return reply.code(result.status).send(result.transactionId?{transaction_id:result.transactionId}:{error:result.error})
+  })
+  // Encapsulated parser: all non-webhook JSON routes retain Fastify's default.
+  fastify.register(async scoped=>{
+    scoped.removeContentTypeParser('application/json')
+    scoped.addContentTypeParser('application/json',{parseAs:'buffer',bodyLimit:1024*1024},(_request,body,done)=>done(null,body))
+    scoped.post('/v1/billing/sandbox/webhook',{bodyLimit:1024*1024},async(request,reply)=>{
+      const result=await receiveSandboxEvent({db,env,rawBody:request.body,signature:request.headers['paddle-signature']})
+      return reply.code(result.status).header('Cache-Control','no-store').send({received:result.status===200})
+    })
+  })
 
   // Server-to-server only; the web proxy supplies a dedicated shared secret.
   fastify.post('/v1/website-chat/conversation', {

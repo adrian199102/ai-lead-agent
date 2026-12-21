@@ -1,0 +1,29 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createHmac} from 'node:crypto'
+import {buildApp} from '../server.js'
+const env={NODE_ENV:'test',VERCEL:'1',VERCEL_ENV:'preview',PADDLE_ENVIRONMENT:'sandbox',PADDLE_SANDBOX_WEBHOOK_ENABLED:'true',PADDLE_SANDBOX_WEBHOOK_SECRET:'synthetic-secret'}
+test('sandbox checkout is off without opt-in and production billing is not available',async()=>{
+ const db={auth:{getUser:()=>assert.fail('unexpected auth')}}
+ const app=buildApp({db,env:{...env,VERCEL_ENV:'production'},paddleFetch:()=>assert.fail('unexpected provider')})
+ try {
+  for(const url of ['/v1/billing/sandbox/catalog','/v1/billing/sandbox/checkout']){
+   const res=await app.inject({method:'POST',url,payload:{business_id:'11111111-1111-4111-8111-111111111111'}})
+   assert.equal(res.statusCode,404,res.body)
+  }
+ }finally{await app.close()}
+})
+test('webhook receives exact raw bytes and ignores client content without valid signature',async()=>{
+ let calls=0
+ const db={rpc:async(name)=>{assert.equal(name,'record_sandbox_billing_event');calls++;return {data:'recorded'}}}
+ const app=buildApp({db,env})
+ try{
+  const raw=' { "event_id": "evt_'+'a'.repeat(26)+'", "event_type":"transaction.completed", "occurred_at":"2026-12-21T00:00:00Z","data":{"id":"txn_'+'b'.repeat(26)+'"} } '
+  const ts=Math.floor(Date.now()/1000)
+  const sig='ts='+ts+';h1='+createHmac('sha256',env.PADDLE_SANDBOX_WEBHOOK_SECRET).update(ts+':').update(raw).digest('hex')
+  const opts={method:'POST',url:'/v1/billing/sandbox/webhook',headers:{'content-type':'application/json','paddle-signature':sig},payload:raw}
+  assert.equal((await app.inject(opts)).statusCode,200)
+  assert.equal((await app.inject({...opts,payload:raw.trim()})).statusCode,401)
+  assert.equal(calls,1)
+ }finally{await app.close()}
+})
