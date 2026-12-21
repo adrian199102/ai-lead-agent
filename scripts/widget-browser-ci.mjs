@@ -21,7 +21,7 @@ try{
   if(req.url==='/widget-preview/'+name&&assets.has(name)){res.writeHead(200,{'Content-Type':'text/javascript',...(name==='frame-session.mjs'?{}:{'Access-Control-Allow-Origin':'*'})});res.end(readFileSync(new URL('../web/widget-drafts/'+name,import.meta.url)));return;}
   res.writeHead(404);res.end();
  });
- for(const port of [8443,8444])await serve(port,(req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});if(req.url==='/inline'){res.end('<!doctype html><iframe title="Website chat" width="100%" height="500" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="'+origin+'/embed/'+id+'?layout=inline"></iframe><a href="'+origin+'/chat/'+id+'" rel="noopener noreferrer" target="_blank">Open chat in a new tab</a>');return;}if(req.url==='/direct'){res.end('<!doctype html><iframe title="Direct chat" src="'+origin+'/direct/'+id+'" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>');return;}res.end('<!doctype html><meta name="viewport" content="width=device-width"><a href="'+origin+'/chat/'+id+'">Hosted fallback</a><script async src="'+origin+'/widget-preview/bootstrap.js" data-widget-id="'+id+'"></script>');});
+ for(const port of [8443,8444])await serve(port,(req,res)=>{res.writeHead(200,{'Content-Type':'text/html'});if(req.url==='/inline'){res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><iframe style="display:block;box-sizing:border-box;max-width:100%" title="Website chat" width="100%" height="500" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin" src="'+origin+'/embed/'+id+'?layout=inline"></iframe><a href="'+origin+'/chat/'+id+'" rel="noopener noreferrer" target="_blank">Open chat in a new tab</a>');return;}if(req.url==='/direct'){res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><iframe style="display:block;box-sizing:border-box;max-width:100%" title="Direct chat" src="'+origin+'/direct/'+id+'" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>');return;}res.end('<!doctype html><meta name="viewport" content="width=device-width"><a href="'+origin+'/chat/'+id+'">Hosted fallback</a><script async src="'+origin+'/widget-preview/bootstrap.js" data-widget-id="'+id+'"></script>');});
  const engine=process.env.QA_BROWSER??'chromium';
  const profile=engine==='firefox'?mkdtempSync(join(tmpdir(),'widget-firefox-')):null;
  let browser;
@@ -107,10 +107,16 @@ try{
   assert.equal(page.frames().some(f=>f.url()===origin+'/embed/'+id),false,'unauthorized frame must not remain');
   assert.equal(await page.getByText('Hosted fallback',{exact:true}).count(),1);
   console.log(engine+' unauthorized fallback PASS');
+  // Both the host page and inline frame must fit a compact mobile viewport.
+  await page.setViewportSize({width:320,height:480});
   await page.goto(allowed+'/inline');
   const inline=page.frameLocator('iframe');
   await inline.getByLabel('Contact details').fill('inline@example.test',{timeout:10000});
   assert.equal(await inline.getByRole('button',{name:'Close'}).count(),0);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'inline host has no horizontal overflow');
+  assert.ok(await inline.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth),'inline consent form fits mobile width');
+  const inlineBounds=await page.locator('iframe').boundingBox();
+  assert.ok(inlineBounds&&inlineBounds.x>=0&&inlineBounds.x+inlineBounds.width<=320,'inline frame fits mobile host');
   await inline.getByLabel('I agree to share').check();
   await inline.getByLabel('I agree to be contacted').check();
   await inline.getByRole('button',{name:'Start chat'}).click();
@@ -122,6 +128,11 @@ try{
   assert.equal(sessions.length,2);
   assert.equal(messages.length,4);
   assert.equal(messages[3].body.message,'Inline test');
+  assert.ok(await inline.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth),'inline conversation fits compact width');
+  assert.ok(await inline.getByRole('log').evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight<3),'inline transcript remains scrolled to latest reply');
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await inline.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth),'inline conversation fits standard phone width');
+  console.log(engine+' mobile inline consent and transcript PASS');
   await page.goto('https://widget-qa.example.test:8444/inline');
   assert.equal(await inline.locator('#widget-config').count(),0);
   assert.equal(await page.getByRole('link').getAttribute('href'),origin+'/chat/'+id);
@@ -129,9 +140,13 @@ try{
   await page.getByText('Embedding unavailable').waitFor({timeout:5000});
   assert.equal(sessions.length,2);
   console.log(engine+' inline chat, denied origin and standalone rejection PASS');
+  await page.setViewportSize({width:320,height:480});
   await page.goto(allowed+'/direct');
   await page.frameLocator('iframe').getByRole('heading',{name:'Website chat'}).waitFor();
   assert.equal(await page.frameLocator('iframe').getByRole('link',{name:'Open chat in a new tab'}).getAttribute('href'),'/chat/'+id);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'direct fallback host fits compact width');
+  assert.ok(await page.frameLocator('iframe').locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth),'direct fallback content fits compact width');
+  console.log(engine+' mobile direct iframe fallback PASS');
   console.log(engine+' direct iframe without parent script PASS');
   await page.goto('https://widget-qa.example.test:8444/direct');
   await page.waitForLoadState('load');
