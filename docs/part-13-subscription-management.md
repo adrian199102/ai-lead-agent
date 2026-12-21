@@ -15,7 +15,7 @@ Status: development foundation; Paddle selected by operator on 2026-12-21. No li
 | ID | Scope | State |
 |---|---|---|
 | SUB-001 | Private subscription plan/entitlement persistence, verified owner admission | Design pending SQL |
-| SUB-002 | 14-day durable trial and claimant uniqueness | Design |
+| SUB-002 | 14-day durable trial and claimant uniqueness | Development migration applied; UI and admission integration pending |
 | SUB-003 | Atomic per-workspace usage admission, no duplicate debit, fail closed | Pure decision helper only |
 | SUB-004 | Backend Paddle sandbox checkout with server-created transaction and allowed price IDs | Pending |
 | SUB-005 | Raw-body signature primitive and unit checks; webhook persistence | Signature primitive implemented; endpoint and persistence pending |
@@ -45,3 +45,9 @@ Controlled non-billing pilot safety gates remain from release-gates.md. Before p
 - `paddleSandboxCatalog.js` implements read-only catalog validation against Paddle Sandbox API, requiring sandbox key, preview on Vercel, verified price/product active, exact base price, monthly interval, no provider trial, quantity 1, no overrides. Tested with mocked responses; actual key/price verification from hosted runtime still pending. No write/payment endpoint exists.
 - `supabase/drafts/part13_trial_foundation.sql` is an unapplied candidate: private RLS-denied owner claims and workspace trial periods, confirmed owner/active session only, exactly 336 hours, retry stable, unique owner claim, foreign tenant/revoked session denied. No backfill and no automatic trial start in deployed app. Billing entitlement usage reservation, webhook state, checkout and UI remain pending; one trial per auth user ID does not prevent abuse across newly registered identities. Enforce onboarding and aggregate cost limits before activation.
 - Dedicated disposable PostgreSQL 17 CI replays verified production schema then tests candidate trial RPC. Never apply test data or stubs to hosted DB. Explicit approval required before hosted migration.
+
+## Hosted development trial foundation — 2026-12-21
+
+- Operator authorized development-only application by directing continuation after the explicit approval request. Applied pinned candidate from commit `f13743dcb05fbe39d9590b0d1a60a870748d2e24` to development project `rrpglnllrdvculbslxnn` only. Hosted migration version `20261221113826`, name `part13_trial_foundation`. Exact SQL retained at `supabase/migrations/20261221113826_part13_trial_foundation.sql`; historical 40-file production bootstrap manifest remains unchanged. No production migration authorized.
+- All three workflows on pinned candidate passed (Node, frontend, disposable trial rehearsal). Hosted verification: two private RLS-enabled tables; no direct grants to anon/authenticated/service_role; RPC executable by authenticated only of these roles; zero claims and entitlements; existing counts unchanged (7 workspaces, 9 memberships, 6 auth users). No existing user trial backfill or test identity creation. Hosted security advisor reported no ERROR; expected private RLS no-policy INFO and authenticated SECURITY DEFINER RPC WARN require review before production. The SQL deliberately checks session, email confirmation, workspace ownership and locked rows before granting a trial.
+- Checkout, webhook handling, atomic usage/cost admission, UI and real sandbox API check are not yet integrated. Trial RPC is callable by authenticated owners in development but there is no automatic enrollment or model access change. Production and real payments remain disabled.
