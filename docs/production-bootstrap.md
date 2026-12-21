@@ -100,3 +100,56 @@ Other migration-directory files not selected (duplicates/alternate historical ca
   - 20261221104910 prod_replay_20261123114232_workspace_invitation_roles
 - Fifth migration, hosted-source version `20261123121120_workspace_member_management_rbac`, returned `status: declined`; stop, do not retry/bypass without operator approval. This creates scoped workspace member management RPCs, including authorized member removal; it does not execute any removal. Verified only five migration ledger rows and eight empty RLS-enabled public tables after stop. Resume at fifth historical file after fresh explicit approval and ledger/hash checks; do not reapply completed steps.
 - No production traffic, data import, env changes or paid upgrade. Hosted schema, catalog and security verification still incomplete.
+
+## Hosted production installation completed — 2026-12-21
+
+- Operator approved resume. Completed remaining 36 historical migrations and the final `prod_bootstrap_post_replay_acl` using the pinned validated candidate `a4d18217feeb4bb83ede08ff1b70977ca850c05a`.
+- Hosted production ref `sxtqlsbdhwppusilpfyg`: 42 migration ledger rows; all 40 replayed historical SQL strings exactly match the verified development SHA-256 manifest. All 9 public catalog category fingerprints match development: 23 relations, 190 columns, 124 constraints, 48 indexes, 44 functions, 132 role/function checks, 34 policies, 69 table ACL checks, 2 triggers. All 23 public application tables have RLS and zero rows. Auth users=0, sessions=0; anon cannot execute workspace creation.
+- Private application schemas `app_private`, `ice_private`, `private`: 5 additional category fingerprints matched development (4 function definitions, 12 function role checks, 9 schema role checks, 2 table/RLS/owner entries, 6 table role checks). This does not compare all private table columns/constraints/indexes or platform schemas.
+- Production security advisor: 0 ERROR; 15 authenticated SECURITY DEFINER warnings and 10 intentional deny-by-default RLS no-policy informational findings. Warnings still require explicit risk disposition and hosted runtime tests, not automatic acceptance. See [authenticated function advisory](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable).
+- No application data or Auth users imported, no Vercel alias/env changes, no public activation, no paid plan changes. Next gate: enforce production onboarding/auth settings, credential scoping, controlled hosted REST/RPC tenant-isolation smoke tests, operational and privacy controls, explicit release approval.
+
+### Installed ledger names and stored SQL hashes
+
+- `prod_bootstrap_legacy_baseline` — stored SQL SHA-256 `772207374a7529f70a0ce1d77c83b5c61e692c7d2f14f6c6cdf31600d66dd12a`
+- `prod_replay_20261122122328_secure_existing_tables_and_tenant_foundation` — stored SQL SHA-256 `50ee997770e45c976f22e54cc9e67d3af2f578e2153cf6072c5c005f8a639f27`
+- `prod_replay_20261122122436_transactional_qualified_lead_rpc` — stored SQL SHA-256 `d64ddd9cb456b4d8d77e725bdd6e1e1a9e15990b28df63364c47114a954a1b01`
+- `prod_replay_20261122122636_tenant_scoped_read_policies` — stored SQL SHA-256 `cc34a36dbc8085f8b5e5322ce1b419e382d5b30003b36b8b0a0e2d8ad7bd18a3`
+- `prod_replay_20261123114232_workspace_invitation_roles` — stored SQL SHA-256 `6b6ecddaffe519ee8841338c01fbf2d9cc03e1d17ade216383f1ab689a616043`
+- `prod_replay_20261123121120_workspace_member_management_rbac` — stored SQL SHA-256 `69835b1d18dc922eb8365351533015c399383ec761d71f15d7fdd314cbd0b319`
+- `prod_replay_20261123123933_phase2_qualification_policy_and_assessment_history` — stored SQL SHA-256 `0643d3e74ff2e323546ee8daa9cf8e4fe79deb9b1eda1602ec34b747e3f8f942`
+- `prod_replay_20261123124000_phase2_owner_admin_qualification_rule_configuration` — stored SQL SHA-256 `af9a37bf1e6300babdd07a841c75d78937c74671b78b74f1d925600156ea6b81`
+- `prod_replay_20261124115224_append_inbound_lead_message` — stored SQL SHA-256 `84e61104edca8710d0e6df6e3c6a11d5b380753ca294ea44ff475a732002971f`
+- `prod_replay_20261124120316_append_and_assess_inbound_message` — stored SQL SHA-256 `d8459c09e2072a162452dcd30de13008f9586590bc618060bf272b91b4b82ecf`
+- `prod_replay_20261124122111_automated_conversation_responses` — stored SQL SHA-256 `f7f214b9df924011466759e4531de469d2332e6c4e2549a668bf83feec6f6436`
+- `prod_replay_20261124124250_workspace_conversation_message_reads` — stored SQL SHA-256 `3dd10b150e24e12cc475884fb06a6f030c46c2aaac04e626f41c13fe8cc1c571`
+- `prod_replay_20261124124950_human_qualification_review` — stored SQL SHA-256 `35f8b36eede8f8efe5647152c99adb1e0b94e456328967faa969d40019c3acfb`
+- `prod_replay_20261124125050_human_review_assessment_statuses` — stored SQL SHA-256 `9a0593048d979445bdda10029a361cc7db7b9ff079f4dba21d2274a036b89762`
+- `prod_replay_20261124130658_human_follow_up_management` — stored SQL SHA-256 `52213320cd5f93c8047be1eee84109f5f5ac2a9fbafeed865748622f2771e88d`
+- `prod_replay_20261124133139_workspace_currency_settings` — stored SQL SHA-256 `2378c3e1910cd567f17bbd8606436a9dae7bfde9b3d60de2c83d4b3b922ad818`
+- `prod_replay_20261125110719_shared_messaging_channel_metadata` — stored SQL SHA-256 `d048ce0424e42fe5508e637ed3451ce1aab1bb7bf610d5736932f93f98a4531d`
+- `prod_replay_20261125110954_website_chat_secure_sessions` — stored SQL SHA-256 `6c5176310794bdff3b7f9650f5714e26e52ce0463b514af69c787e751ed3f89c`
+- `prod_replay_20261125111007_website_chat_first_reply_and_replay` — stored SQL SHA-256 `928b7375e7c4f7dfa3838529a7ed3c341d06b77edd7003e1773a906206de378e`
+- `prod_replay_20261125111017_website_chat_session_throttle` — stored SQL SHA-256 `7b0f1c3087610af70f2fc1ce650cd5b87e2a9a4756370c42cdeb2337336f22e4`
+- `prod_replay_20261125111108_website_chat_owner_settings_policies` — stored SQL SHA-256 `1d3cc17425e68ec9a146ccc77e6e5dfc2159d1655f72f29401db341df90b9cdc`
+- `prod_replay_20261125114304_website_chat_contact_preferences_and_consent` — stored SQL SHA-256 `459e52bf8c3c1ffa546b1afa058c150e02681fe41e33941bc14730e1020a72d7`
+- `prod_replay_20261125121655_conversation_turns_foundation` — stored SQL SHA-256 `e872ebd8105f92a36c14eae964d525d2df6d7ea2995dc3b52d3d9bfbdbf02220`
+- `prod_replay_20261125121837_conversation_reservation_context_release` — stored SQL SHA-256 `0ee3db9eb61f904a8efa9b5763e85b75426de807406c28bbea6ff8cc2a56126c`
+- `prod_replay_20261125121954_complete_conversation_turn` — stored SQL SHA-256 `08fd0e37f747c154645a11ae375c0d39383085c63bfa35e5cb74d66a859f2409`
+- `prod_replay_20261125122532_business_knowledge_context` — stored SQL SHA-256 `fc19ef4a9c95b9f827ae7baee13366f48b60cd2ea227e40d968eff4d8d82d552`
+- `prod_replay_20261130023041_workspace_rbac_security_hardening` — stored SQL SHA-256 `73e1d5cdea5fb3414f78ad8bc7607c7d357ce2a81bdd6cdbb653e16f8f41e433`
+- `prod_replay_20261201114010_password_recovery_foundation` — stored SQL SHA-256 `bed7fefa53ce1f0a4bdf2cfd1ba12c876a25eb2db6cdb3c59c5f55362e51c5c6`
+- `prod_replay_20261202112126_ice_guardrails_handover_monitoring_protocol` — stored SQL SHA-256 `454c97a0193f306ea4ed5f8cdfb1a28f6db15384e0b20c2cc091c7dd8b0bcb83`
+- `prod_replay_20261202115556_ice_explicit_handover` — stored SQL SHA-256 `8714a8f84d34e15382179a62c05613d555637a54c629f5469544299f3bd7ef6f`
+- `prod_replay_20261207032953_business_knowledge_management` — stored SQL SHA-256 `15b62a8356c0996724d1d6480d1ed2512ba1aaf18255a974e7ae572edc9247cd`
+- `prod_replay_20261208123024_ice_reason_aware_handover` — stored SQL SHA-256 `7fc084336cbbfde3fcbe13c4b18d2e69c749bd4c37b508ad827e77b1278c5f4c`
+- `prod_replay_20261209120417_part9_sales_decision_readiness_monitoring` — stored SQL SHA-256 `e36a66e8f29aafcfe89bcbe6ef18b509353a56846d80b141eaade84634fafd93`
+- `prod_replay_20261210111203_part10_sales_outcome_tracking` — stored SQL SHA-256 `f2330d9883e47712332234048b57ddec3b7c3ba9a4e1c2b36cf0fc50bca1cea5`
+- `prod_replay_20261214095238_membership_authorization_locking` — stored SQL SHA-256 `145a6a6983db0d55af610c94aa6c34f580d0a9d90c271ab9ce2823814d80a638`
+- `prod_replay_20261214100205_prd_sec_005_invitation_authorization_locking` — stored SQL SHA-256 `77eb0cf963c850047b470b8702f822bad2ed46ecce80efe6d951d20fd57bb475`
+- `prod_replay_20261214101937_prd_sec_006_privileged_rpc_authorization_locking` — stored SQL SHA-256 `48be921e7c0d5ccacd2f9799f21f5492d6a08013dfedac120a328b315959a1e8`
+- `prod_replay_20261215115943_prd_sec_008_active_session_enforcement` — stored SQL SHA-256 `540a672265d87acc4f881ba4ebd821eff5d6b41f70b94482e52d42d850a94206`
+- `prod_replay_20261216114335_prd_sec_010_api_extraction_enforcement` — stored SQL SHA-256 `b2a9681d64ca0c42ffe5c9827ec93ab93aa1639693c905483f1475ff1a7cd33d`
+- `prod_replay_20261216123115_wid_002_widget_allowed_origins` — stored SQL SHA-256 `c4a897d534788ee21eec8af61d91e7ea4106d9f2171dca43a29af70848e32a1b`
+- `prod_replay_20261217111611_wid_sec_001_003_widget_authorization_hardening` — stored SQL SHA-256 `372b8001cc679dbf4908c64545ce1fa8e3147905b000f8af8615b42acad670fc`
+- `prod_bootstrap_post_replay_acl` — stored SQL SHA-256 `3986b21687cb9912805c63ddab8bed300ca5c9cc9b4aead802772ee18f7bf394`
