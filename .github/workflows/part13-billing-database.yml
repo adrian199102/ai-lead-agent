@@ -9,6 +9,8 @@ on:
       - 'supabase/tests/part13_trial_foundation.sql'
       - 'supabase/drafts/part13_sandbox_checkout_events.sql'
       - 'supabase/tests/part13_sandbox_checkout_events.sql'
+      - 'supabase/drafts/part13_sandbox_simulation_events.sql'
+      - 'supabase/tests/part13_sandbox_simulation_events.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -116,3 +118,9 @@ jobs:
           cmp supabase/drafts/part13_sandbox_checkout_events.sql supabase/migrations/20261221114534_part13_sandbox_checkout_events.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261221114534_part13_sandbox_checkout_events.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_sandbox_checkout_events.sql
+      - name: Rehearse isolated simulation receipt ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_sandbox_simulation_events.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_sandbox_simulation_events.sql

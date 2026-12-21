@@ -38,7 +38,7 @@ async function validate(raw,parsed,secret){
  const matches=await Promise.all(parsed.candidates.map(candidate=>crypto.subtle.verify('HMAC',key,candidate,signed)))
  return matches.some(Boolean)
 }
-export function createWebhookHandler({getSecret,recordEvent,clock=Date.now}){
+export function createWebhookHandler({getSecret,recordEvent,recordSimulationEvent,clock=Date.now}){
  return async function handle(req){
   if(req.method!=='POST')return answer(405)
   const parsed=parseSignature(req.headers.get('paddle-signature'),clock())
@@ -53,7 +53,11 @@ export function createWebhookHandler({getSecret,recordEvent,clock=Date.now}){
   try{if(!await validate(raw,parsed,secret))return answer(401)}catch{return answer(503)}
   let event
   try{event=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))}catch{return answer(400)}
-  if(!/^evt_[a-z0-9]{26}$/.test(event?.event_id??'')||typeof event.event_type!=='string'||
+  const isSimulation=/^ntfsimevt_[a-z0-9]{26}$/.test(event?.event_id??'')
+  const isPlatform=/^evt_[a-z0-9]{26}$/.test(event?.event_id??'')
+  if((!isPlatform&&!isSimulation)||(isSimulation&&!/^ntfsimntf_[a-z0-9]{26}$/.test(event.notification_id??''))||
+   (isPlatform&&typeof event.notification_id==='string'&&event.notification_id.startsWith('ntfsim'))||
+   typeof event.event_type!=='string'||
    typeof event.occurred_at!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(event.occurred_at)||
    !Number.isFinite(Date.parse(event.occurred_at)))return answer(400)
   if(!TYPES.has(event.event_type))return answer(200)
@@ -61,7 +65,9 @@ export function createWebhookHandler({getSecret,recordEvent,clock=Date.now}){
   const pattern=prefix==='transaction'?/^txn_[a-z0-9]{26}$/:prefix==='subscription'?/^sub_[a-z0-9]{26}$/:/^adj_[a-z0-9]{26}$/
   if(!pattern.test(event.data?.id??''))return answer(400)
   try{
-   const result=await recordEvent({p_event_id:event.event_id,p_event_type:event.event_type,p_occurred_at:event.occurred_at,p_object_id:event.data.id})
+   const sink=isSimulation?recordSimulationEvent:recordEvent
+   if(typeof sink!=='function')return answer(503)
+   const result=await sink({p_event_id:event.event_id,p_event_type:event.event_type,p_occurred_at:event.occurred_at,p_object_id:event.data.id})
    return answer(['recorded','duplicate'].includes(result)?200:503)
   }catch{return answer(503)}
  }

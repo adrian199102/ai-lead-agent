@@ -39,3 +39,18 @@ test('valid unsupported event ignored, conflict or storage failure returns 503',
  for(const result of ['conflict','unexpected'])assert.equal((await createWebhookHandler({getSecret:()=>secret,clock,recordEvent:async()=>result})(req())).status,503)
  assert.equal((await createWebhookHandler({getSecret:()=>secret,clock,recordEvent:async()=>{throw Error('private')}})(req())).status,503)
 })
+
+test('signed Paddle simulation uses separate inbox, never platform sink',async()=>{
+ const simulated={...event,event_id:'ntfsimevt_'+'a'.repeat(26),notification_id:'ntfsimntf_'+'c'.repeat(26)}
+ let count=0
+ const handler=createWebhookHandler({getSecret:()=>secret,clock,recordEvent:noWrite,recordSimulationEvent:async args=>{
+  assert.equal(args.p_event_id,simulated.event_id);assert.equal(args.p_object_id,event.data.id);return ++count===1?'recorded':'duplicate'
+ }})
+ const body=JSON.stringify(simulated)
+ assert.equal((await handler(req(body))).status,200)
+ assert.equal((await handler(req(body))).status,200)
+ assert.equal((await handler(req(JSON.stringify({...simulated,notification_id:'ntf_'+'c'.repeat(26)})))).status,400)
+ assert.equal((await handler(req(JSON.stringify({...simulated,event_id:event.event_id})))).status,400)
+ assert.equal((await handler(req(body,'bad'))).status,401)
+ assert.equal(count,2)
+})

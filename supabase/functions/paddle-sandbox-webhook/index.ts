@@ -7,12 +7,7 @@ function projectUrl(){
  if(url!==DEVELOPMENT_URL)throw new Error('Unavailable')
  return url
 }
-Deno.serve(createWebhookHandler({
- getSecret:()=>{
-  projectUrl()
-  return Deno.env.get('PADDLE_SANDBOX_WEBHOOK_SECRET')
- },
- recordEvent:async(args:Record<string,string>)=>{
+async function record(rpc: 'record_sandbox_billing_event'|'record_sandbox_billing_simulation_event',args:Record<string,string>){
   const url=projectUrl()
   // Prefer current server-only secret keys, with legacy fallback for existing project.
   const keys=Deno.env.get('SUPABASE_SECRET_KEYS')
@@ -22,10 +17,14 @@ Deno.serve(createWebhookHandler({
   if(!key)throw new Error('Unavailable')
   const headers:Record<string,string>={'Content-Type':'application/json',apikey:key}
   if(!key.startsWith('sb_secret_'))headers.Authorization='Bearer '+key
-  const res=await fetch(url+'/rest/v1/rpc/record_sandbox_billing_event',{
+  const res=await fetch(url+'/rest/v1/rpc/'+rpc,{
    method:'POST',headers,body:JSON.stringify(args),redirect:'error',signal:AbortSignal.timeout(3000)
   })
   if(!res.ok)throw new Error('Unavailable')
   return await res.json()
- }
+}
+Deno.serve(createWebhookHandler({
+ getSecret:()=>{projectUrl();return Deno.env.get('PADDLE_SANDBOX_WEBHOOK_SECRET')},
+ recordEvent:args=>record('record_sandbox_billing_event',args),
+ recordSimulationEvent:args=>record('record_sandbox_billing_simulation_event',args)
 }))
