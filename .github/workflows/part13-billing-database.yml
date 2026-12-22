@@ -11,6 +11,8 @@ on:
       - 'supabase/tests/part13_sandbox_checkout_events.sql'
       - 'supabase/drafts/part13_sandbox_simulation_events.sql'
       - 'supabase/tests/part13_sandbox_simulation_events.sql'
+      - 'supabase/drafts/part13_initial_payment_evidence.sql'
+      - 'supabase/tests/part13_initial_payment_evidence.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -125,3 +127,9 @@ jobs:
           cmp supabase/drafts/part13_sandbox_simulation_events.sql supabase/migrations/20261221120352_part13_sandbox_simulation_events.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261221120352_part13_sandbox_simulation_events.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_sandbox_simulation_events.sql
+      - name: Rehearse initial payment evidence linkage and deduplication
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_initial_payment_evidence.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_initial_payment_evidence.sql
