@@ -141,5 +141,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_checkout_resume.sql
+          cmp supabase/drafts/part13_checkout_resume.sql supabase/migrations/20261222113249_part13_checkout_resume.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261222113249_part13_checkout_resume.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_checkout_resume.sql

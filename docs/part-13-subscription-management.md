@@ -148,3 +148,10 @@ Next: verify real sandbox Starter catalog and authoritative provider reconciliat
 - Operator screenshot: Paddle Test Mode, Starter USD 29/month, quantity 1, inclusive VAT USD 3.11. Development database: exactly one bound QA attempt, zero foreign attempts, zero real platform events, payment evidence and trial entitlements; 8 simulation receipts. Operator closed checkout before payment.
 - Recovery candidate adds explicit Resume sandbox checkout with no transaction ID from browser, service-role read-only owner/session lookup, exact QA/Preview/development guard, authoritative sandbox GET and draft/ready, no payment attempt, matching price/quantity/custom linkage checks. Rechecks session and terminal event absence after provider read. No payment or entitlement change; no new attempt or retry of ambiguous creation.
 - Hosted SQL requires separate approval after CI; until then the resume route fails closed. Existing QA checkout flags remain restricted. Production and reconciliation remain disabled.
+
+
+## Hosted checkout recovery — development only (2026-12-22)
+- Operator approved pinned candidate `6f83d1fc0a145a37506d2496833611ee7fa18a14` for development only after CI. Seven push/PR workflow runs succeeded; web and API Preview deployments READY.
+- Applied hosted migration `20261222113249 part13_checkout_resume` to development only; repository migration is byte-identical to candidate and rehearsal checks equality.
+- Post-migration verification: anon/authenticated execution denied, service role allowed, invalid identifiers return null; one bound QA attempt, eight isolated simulations, zero platform events, initial payment evidence, trial claims or entitlements.
+- Next: operator resumes existing checkout in QA Password Recovery on protected Preview, uses Paddle Test Mode only. Reconciliation and production remain disabled; no paid access yet.
