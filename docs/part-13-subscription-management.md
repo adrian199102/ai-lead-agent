@@ -81,3 +81,22 @@ Paddle delivery returned HTTP 400; hosted logs confirmed request and zero platfo
 - Development migration `20261221120352 part13_sandbox_simulation_events` is already applied. Archive its exact candidate in `supabase/migrations/20261221120352_part13_sandbox_simulation_events.sql`; rehearsal compares the draft byte-for-byte with the versioned SQL and executes the latter. No hosted migration reapplication, production manifest changes, or production activation.
 - Immediately before replay: zero platform webhook events, simulation receipts, checkout attempts, trial claims and trial entitlements in development.
 - Next acceptance gate: replay the genuine signed sandbox `transaction.completed` simulation, confirm HTTP 200 and one matching simulation receipt, replay the same event ID for deduplication, then validate subscription lifecycle simulations. Simulation traffic must never enter the platform event ledger or grant access. Actual sandbox checkout and paid entitlement reconciliation remain separate, outstanding gates. Production remains on hold.
+
+## SUB-UAT-001–008 webhook simulation acceptance — 2026-12-22
+
+Verified development-only checkpoint: `5d39d0ff45b89bf05ab50a88f9174f419411d482`. All four GitHub CI workflows passed (Node qualification tests, Frontend build, Production bootstrap rehearsal, Part 13 trial foundation rehearsal). Operator replayed genuine signed Paddle sandbox simulations against development Edge Function version 4; screenshots confirmed HTTP 200 and hosted database queries matched the event types and object IDs.
+
+| Test | Event / check | Result |
+| --- | --- | --- |
+| SUB-UAT-001 | transaction.completed | PASS — HTTP 200, isolated receipt |
+| SUB-UAT-002 | Replay transaction.completed | PASS — HTTP 200; Paddle generated a new event ID for the same transaction. Separate hosted RPC invocation with original event ID and exact existing record returned duplicate; no additional row. Same-ID signed transport replay not observed. |
+| SUB-UAT-003 | subscription.created | PASS — HTTP 200, isolated receipt |
+| SUB-UAT-004 | subscription.activated | PASS — HTTP 200, isolated receipt |
+| SUB-UAT-005 | subscription.updated | PASS — HTTP 200, isolated receipt |
+| SUB-UAT-006 | subscription.canceled | PASS — HTTP 200, isolated receipt |
+| SUB-UAT-007 | subscription.past_due | PASS — HTTP 200, isolated receipt |
+| SUB-UAT-008 | transaction.payment_failed | PASS — HTTP 200, isolated receipt |
+
+Final hosted verification: 8 unique simulation receipts (2 transaction.completed, 1 transaction.payment_failed, 1 each subscription.created/activated/updated/canceled/past_due); zero platform billing events, checkout attempts, trial claims and trial entitlements. No actual checkout, payment, paid period, renewal, cancellation, refund or subscription entitlement was reconciled. These tests cover signed notification delivery, receipt isolation and database-level event deduplication only; no production changes.
+
+Next: verify real sandbox Starter catalog and authoritative provider reconciliation; design transaction and subscription idempotency, trusted workspace linkage and atomic entitlement updates; enforce trial usage/cost limits; implement billing UI and portal; conduct real sandbox checkout UAT and remaining lifecycle/refund tests. Production activation and live billing remain on hold.
