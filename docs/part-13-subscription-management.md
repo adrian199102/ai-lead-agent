@@ -155,3 +155,8 @@ Next: verify real sandbox Starter catalog and authoritative provider reconciliat
 - Applied hosted migration `20261222113249 part13_checkout_resume` to development only; repository migration is byte-identical to candidate and rehearsal checks equality.
 - Post-migration verification: anon/authenticated execution denied, service role allowed, invalid identifiers return null; one bound QA attempt, eight isolated simulations, zero platform events, initial payment evidence, trial claims or entitlements.
 - Next: operator resumes existing checkout in QA Password Recovery on protected Preview, uses Paddle Test Mode only. Reconciliation and production remain disabled; no paid access yet.
+
+## SUB-UAT-011–012 — recovery and successful sandbox payment (2026-12-22)
+- Operator screenshots confirm reopening recovered Starter checkout (USD 29, quantity one, test mode) and successful sandbox transaction. Database independent verification: one QA-bound attempt; three platform receipts (`transaction.completed` linked to existing attempt, `subscription.created`, `subscription.activated`); eight isolated simulation receipts; zero evidence, trial claims or entitlements.
+- Archive commit `08108ffdc86c05930f43627b843c34098cce0924`: all eight CI runs passed. No production changes.
+- QA-only manual reconciliation candidate: exact QA workspace guard on API before authentication, protected Preview web control and server action recheck active confirmed owner session and allowlist. Accepts only a platform event identifier; existing authoritative verification and immutable evidence RPC unchanged. No payment or access grant. Disabled until operator explicitly approves both Preview-only reconciliation flags after CI. No new database migration.

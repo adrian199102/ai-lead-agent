@@ -83,7 +83,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
   // Owner-triggered, opt-in evidence reconciliation. No entitlement or payment writes.
   fastify.post('/v1/billing/sandbox/reconcile',{schema:{body:{type:'object',additionalProperties:false,required:['business_id','event_id'],properties:{business_id:{type:'string',format:'uuid'},event_id:{type:'string',pattern:'^evt_[a-z0-9]{26}$'}}}}},async(request,reply)=>{
     reply.header('Cache-Control','no-store')
-    if(!reconciliationEnabled(env))return reply.code(404).send({error:'Not found'})
+    if(!reconciliationEnabled(env)||!env.PADDLE_SANDBOX_QA_BUSINESS_ID||request.body.business_id!==env.PADDLE_SANDBOX_QA_BUSINESS_ID)return reply.code(404).send({error:'Not found'})
     const auth=await billingOwner(request,reply)
     if(reply.sent)return
     const result=await reconcileSandboxInitialPayment({db,env,businessId:request.body.business_id,eventId:request.body.event_id,fetchImpl:paddleFetch})

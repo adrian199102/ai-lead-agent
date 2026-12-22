@@ -51,3 +51,15 @@ test('allowlisted sandbox checkout still requires authentication',async()=>{
  const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:{...env,SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_CHECKOUT_ENABLED:'true',PADDLE_SANDBOX_QA_BUSINESS_ID:qa},paddleFetch:()=>assert.fail('unexpected provider')})
  try{for(const url of ['/v1/billing/sandbox/checkout','/v1/billing/sandbox/checkout/resume']){const res=await app.inject({method:'POST',url,payload:{business_id:qa}});assert.equal(res.statusCode,401,res.body)}}finally{await app.close()}
 })
+
+test('reconciliation requires exact QA allowlist and rejects missing or foreign workspace before auth or provider access',async()=>{
+ const qa='11111111-1111-4111-8111-111111111111'
+ const foreign='22222222-2222-4222-8222-222222222222'
+ const config={...env,SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_RECONCILIATION_ENABLED:'true',PADDLE_SANDBOX_QA_BUSINESS_ID:qa}
+ for(const [candidate,business_id] of [[{...config,PADDLE_SANDBOX_QA_BUSINESS_ID:undefined},qa],[config,foreign],[{...config,VERCEL_ENV:'production'},qa],[{...config,PADDLE_ENVIRONMENT:'production'},qa]]){
+  const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:candidate,paddleFetch:()=>assert.fail('unexpected provider')})
+  try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/reconcile',payload:{business_id,event_id:'evt_'+'a'.repeat(26)}});assert.equal(res.statusCode,404,res.body)}finally{await app.close()}
+ }
+ const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:config,paddleFetch:()=>assert.fail('unexpected provider')})
+ try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/reconcile',payload:{business_id:qa,event_id:'evt_'+'a'.repeat(26)}});assert.equal(res.statusCode,401,res.body)}finally{await app.close()}
+})
