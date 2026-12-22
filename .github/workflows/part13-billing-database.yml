@@ -17,6 +17,8 @@ on:
       - 'supabase/tests/part13_checkout_resume.sql'
       - 'supabase/drafts/part13_subscription_observation.sql'
       - 'supabase/tests/part13_subscription_observation.sql'
+      - 'supabase/drafts/part13_renewal_adjustment_evidence.sql'
+      - 'supabase/tests/part13_renewal_adjustment_evidence.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -154,3 +156,10 @@ jobs:
           cmp supabase/drafts/part13_subscription_observation.sql supabase/migrations/20261222115430_part13_subscription_observation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261222115430_part13_subscription_observation.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_subscription_observation.sql
+
+      - name: Rehearse renewal evidence, adjustment holds and coverage diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_renewal_adjustment_evidence.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_renewal_adjustment_evidence.sql
