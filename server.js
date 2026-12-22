@@ -67,7 +67,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
     } catch {return reply.code(503).send({error:'Sandbox catalog unavailable'})}
   })
   fastify.post('/v1/billing/sandbox/checkout',{schema:{body:billingBody}},async(request,reply)=>{
-    if(env.PADDLE_SANDBOX_CHECKOUT_ENABLED!=='true') return reply.code(404).header('Cache-Control','no-store').send({error:'Not found'})
+    if(!sandboxPreview(env)||env.SUPABASE_URL!=='https://rrpglnllrdvculbslxnn.supabase.co'||env.PADDLE_SANDBOX_CHECKOUT_ENABLED!=='true'||!env.PADDLE_SANDBOX_QA_BUSINESS_ID||request.body.business_id!==env.PADDLE_SANDBOX_QA_BUSINESS_ID) return reply.code(404).header('Cache-Control','no-store').send({error:'Not found'})
     const auth=await billingOwner(request,reply)
     if(reply.sent) return
     const result=await startSandboxCheckout({db,env,auth,businessId:request.body.business_id,fetchImpl:paddleFetch})

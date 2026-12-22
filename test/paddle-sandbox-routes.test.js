@@ -35,3 +35,19 @@ test('reconciliation route stays off by default and rejects wrong project',async
   try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/reconcile',payload:{business_id:'11111111-1111-4111-8111-111111111111',event_id:'evt_'+'a'.repeat(26)}});assert.equal(res.statusCode,404)}finally{await app.close()}
  }
 })
+
+test('sandbox checkout rejects disabled, wrong-project, unconfigured and non-QA requests before auth or provider access',async()=>{
+ const qa='11111111-1111-4111-8111-111111111111'
+ const foreign='22222222-2222-4222-8222-222222222222'
+ const config={...env,SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_CHECKOUT_ENABLED:'true',PADDLE_SANDBOX_QA_BUSINESS_ID:qa}
+ for(const [candidate,business_id] of [[{...config,PADDLE_SANDBOX_CHECKOUT_ENABLED:'false'},qa],[{...config,SUPABASE_URL:'https://sxtqlsbdhwppusilpfyg.supabase.co'},qa],[{...config,PADDLE_SANDBOX_QA_BUSINESS_ID:undefined},qa],[config,foreign],[{...config,VERCEL_ENV:'production'},qa],[{...config,PADDLE_ENVIRONMENT:'production'},qa]]){
+  const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:candidate,paddleFetch:()=>assert.fail('unexpected provider')})
+  try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/checkout',payload:{business_id}});assert.equal(res.statusCode,404,res.body)}finally{await app.close()}
+ }
+})
+
+test('allowlisted sandbox checkout still requires authentication',async()=>{
+ const qa='11111111-1111-4111-8111-111111111111'
+ const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:{...env,SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_CHECKOUT_ENABLED:'true',PADDLE_SANDBOX_QA_BUSINESS_ID:qa},paddleFetch:()=>assert.fail('unexpected provider')})
+ try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/checkout',payload:{business_id:qa}});assert.equal(res.statusCode,401,res.body)}finally{await app.close()}
+})

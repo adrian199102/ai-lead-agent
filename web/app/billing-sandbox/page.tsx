@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import SandboxCheckout from './sandbox-checkout'
 import { redirect, notFound } from 'next/navigation'
 import { serverClient } from '@/lib/supabase/server'
 import { verifyCurrentActiveSession } from '@/lib/supabase/active-session'
@@ -6,7 +7,7 @@ export const dynamic='force-dynamic'
 export const maxDuration=30
 const DEV='https://rrpglnllrdvculbslxnn.supabase.co'
 const API='https://ai-lead-agent-api-git-feature-secure-0dfa22-adriangraven02-9841.vercel.app'
-export default async function BillingSandbox({searchParams}:{searchParams:Promise<{business?:string;verify?:string}>}){
+export default async function BillingSandbox({searchParams}:{searchParams:Promise<{business?:string;verify?:string;_ptxn?:string}>}){
  if(process.env.VERCEL!=='1'||process.env.VERCEL_ENV!=='preview'||process.env.NEXT_PUBLIC_SUPABASE_URL!==DEV)notFound()
  const db=await serverClient()
  const active=await verifyCurrentActiveSession(db)
@@ -16,6 +17,7 @@ export default async function BillingSandbox({searchParams}:{searchParams:Promis
  if(error)return <main className="mx-auto max-w-2xl p-8">Workspace check unavailable.</main>
  const workspaces=(data||[]).map(m=>({id:m.business_id,name:(m.businesses as unknown as {name:string}|null)?.name||'Workspace'}))
  const params=await searchParams
+ if(params._ptxn!==undefined)notFound()
  const selected=params.business?workspaces.find(w=>w.id===params.business):workspaces[0]
  let result='not_requested'
  if(selected&&params.verify==='1'){
@@ -36,6 +38,7 @@ export default async function BillingSandbox({searchParams}:{searchParams:Promis
  {!selected?<p className="mt-6 text-slate-600">No authorized owner workspace selected.</p>:<><div className="mt-6 flex flex-wrap gap-2">{workspaces.map(w=><Link key={w.id} href={'/billing-sandbox?business='+w.id} className={'rounded-xl border px-4 py-2 text-sm '+(w.id===selected.id?'bg-indigo-600 text-white':'bg-white')}>{w.name}</Link>)}</div><div className="mt-6 rounded-xl border p-5"><p className="font-semibold">Starter · USD 29/month</p><p className="mt-2 text-sm text-slate-500">Workspace: {selected.name}</p><Link href={'/billing-sandbox?business='+selected.id+'&verify=1'} className="mt-4 inline-block rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white" prefetch={false}>Verify sandbox catalog</Link>
  {result==='verified'&&<p role="status" className="mt-4 rounded-lg bg-green-50 p-3 font-medium text-green-800">PASS — Starter catalog verified against Paddle Sandbox.</p>}
  {result==='unavailable'&&<p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Catalog verification unavailable or configuration mismatch. No checkout was created.</p>}
+ {selected.id===process.env.PADDLE_SANDBOX_QA_BUSINESS_ID&&process.env.PADDLE_SANDBOX_CHECKOUT_ENABLED==='true'&&/^test_[a-z0-9]+$/i.test(process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN||'')&&<SandboxCheckout businessId={selected.id} token={process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN!}/>}
  </div></>}
  </div></main>
 }
