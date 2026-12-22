@@ -63,3 +63,13 @@ test('reconciliation requires exact QA allowlist and rejects missing or foreign 
  const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:config,paddleFetch:()=>assert.fail('unexpected provider')})
  try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/reconcile',payload:{business_id:qa,event_id:'evt_'+'a'.repeat(26)}});assert.equal(res.statusCode,401,res.body)}finally{await app.close()}
 })
+
+test('subscription observation stays QA-only, opt-in and authenticated',async()=>{
+ const qa='11111111-1111-4111-8111-111111111111'
+ const foreign='22222222-2222-4222-8222-222222222222'
+ const config={...env,SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_LIFECYCLE_ENABLED:'true',PADDLE_SANDBOX_QA_BUSINESS_ID:qa}
+ for(const [candidate,business_id,status] of [[{...config,PADDLE_SANDBOX_LIFECYCLE_ENABLED:'false'},qa,404],[{...config,PADDLE_SANDBOX_QA_BUSINESS_ID:undefined},qa,404],[config,foreign,404],[{...config,VERCEL_ENV:'production'},qa,404],[{...config,PADDLE_ENVIRONMENT:'live'},qa,404],[{...config,SUPABASE_URL:'https://sxtqlsbdhwppusilpfyg.supabase.co'},qa,404],[config,qa,401]]){
+  const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:candidate,paddleFetch:()=>assert.fail('unexpected provider')})
+  try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/subscription/observe',payload:{business_id,event_id:'evt_'+'a'.repeat(26)}});assert.equal(res.statusCode,status,res.body)}finally{await app.close()}
+ }
+})

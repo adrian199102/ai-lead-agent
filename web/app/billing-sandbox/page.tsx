@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import SandboxCheckout from './sandbox-checkout'
 import SandboxReconciliation from './sandbox-reconciliation'
+import SandboxSubscription from './sandbox-subscription'
 import { redirect, notFound } from 'next/navigation'
 import { serverClient } from '@/lib/supabase/server'
 import { verifyCurrentActiveSession } from '@/lib/supabase/active-session'
@@ -41,6 +42,7 @@ export default async function BillingSandbox({searchParams}:{searchParams:Promis
  {result==='unavailable'&&<p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Catalog verification unavailable or configuration mismatch. No checkout was created.</p>}
  {selected.id===process.env.PADDLE_SANDBOX_QA_BUSINESS_ID&&process.env.PADDLE_SANDBOX_CHECKOUT_ENABLED==='true'&&/^test_[a-z0-9]+$/i.test(process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN||'')&&<SandboxCheckout businessId={selected.id} token={process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN!}/>}
  {selected.id===process.env.PADDLE_SANDBOX_QA_BUSINESS_ID&&process.env.PADDLE_SANDBOX_RECONCILIATION_ENABLED==='true'&&<SandboxReconciliation businessId={selected.id}/>}
+ {selected.id===process.env.PADDLE_SANDBOX_QA_BUSINESS_ID&&process.env.PADDLE_SANDBOX_LIFECYCLE_ENABLED==='true'&&<SandboxSubscription businessId={selected.id}/>}
  </div></>}
  </div></main>
 }
