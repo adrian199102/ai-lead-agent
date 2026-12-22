@@ -56,3 +56,20 @@ for(const [name,overrides,reason] of [
  ['unrelated transaction denied',{event:{...event,object_id:xid('txn','z')}},'platform_event_required']
 ]) test(name,async()=>{const {result,calls}=await run(()=>{},overrides);assert.deepEqual(result,{status:'unverified',reason});assert.equal(calls.length,0)})
 test('provider failure does not leak exception',async()=>assert.deepEqual((await run(()=>{},{fetchImpl:async()=>{throw Error('mock-secret')}})).result,{status:'unverified',reason:'provider_unavailable'}))
+
+import { reconcileSandboxInitialPayment } from '../src/services/paddleSandboxSettlement.js'
+const reconEnv={...env,SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_RECONCILIATION_ENABLED:'true'}
+async function reconcile({changedEnv=reconEnv,businessId=b,eventId=event.event_id,lookup={attempt,event},saved='recorded',change=()=>{}}={}){
+ const f=fixtures();change(f);const rpcCalls=[],fetchCalls=[]
+ const db={rpc:async(name,args)=>{rpcCalls.push({name,args});return {data:name==='lookup_sandbox_initial_payment'?lookup:saved}}}
+ const result=await reconcileSandboxInitialPayment({db,env:changedEnv,businessId,eventId,nowMs,fetchImpl:async(url)=>{fetchCalls.push(url);return {ok:true,json:async()=>({data:url.includes('/prices/')?f.catalog:url.includes('/transactions/')?f.t:f.s})}}})
+ return {result,rpcCalls,fetchCalls}
+}
+test('reconciliation persists only verified evidence with minimized response',async()=>{
+ const {result,rpcCalls,fetchCalls}=await reconcile();assert.deepEqual(result,{status:200,result:'recorded'});assert.equal(rpcCalls.length,2);assert.equal(fetchCalls.length,3);assert.equal(rpcCalls[1].name,'record_sandbox_initial_payment_evidence');assert.equal(rpcCalls[1].args.p_amount_minor,3190);assert.equal(rpcCalls[1].args.p_attempt_id,a)
+})
+test('database duplicate is successful no-op',async()=>assert.deepEqual((await reconcile({saved:'duplicate'})).result,{status:200,result:'duplicate'}))
+test('database conflicting provider linkage is rejected',async()=>assert.deepEqual((await reconcile({saved:'conflict'})).result,{status:409,result:'unverified'}))
+test('foreign workspace and missing event denied before Paddle',async()=>{for(const input of [{businessId:a},{lookup:null}]){const x=await reconcile(input);assert.equal(x.result.status,404);assert.equal(x.fetchCalls.length,0);assert.equal(x.rpcCalls.length,1)}})
+test('simulation id, disabled flag, production database rejected before any RPC',async()=>{for(const input of [{eventId:xid('ntfsimevt','q')},{changedEnv:{...reconEnv,PADDLE_SANDBOX_RECONCILIATION_ENABLED:'false'}},{changedEnv:{...reconEnv,SUPABASE_URL:'https://sxtqlsbdhwppusilpfyg.supabase.co'}},{changedEnv:{...reconEnv,VERCEL_ENV:'production'}}]){const x=await reconcile(input);assert.ok([400,404].includes(x.result.status));assert.equal(x.rpcCalls.length,0);assert.equal(x.fetchCalls.length,0)}})
+test('provider mismatch never writes',async()=>{const x=await reconcile({change:({t})=>t.status='past_due'});assert.equal(x.result.status,409);assert.equal(x.rpcCalls.length,1)})

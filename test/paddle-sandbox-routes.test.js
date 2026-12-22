@@ -27,3 +27,11 @@ test('webhook receives exact raw bytes and ignores client content without valid 
   assert.equal(calls,1)
  }finally{await app.close()}
 })
+
+test('reconciliation route stays off by default and rejects wrong project',async()=>{
+ const db={auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')}
+ for(const config of [env,{...env,PADDLE_SANDBOX_RECONCILIATION_ENABLED:'true',SUPABASE_URL:'https://sxtqlsbdhwppusilpfyg.supabase.co'}]){
+  const app=buildApp({db,env:config,paddleFetch:()=>assert.fail('unexpected provider')})
+  try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/reconcile',payload:{business_id:'11111111-1111-4111-8111-111111111111',event_id:'evt_'+'a'.repeat(26)}});assert.equal(res.statusCode,404)}finally{await app.close()}
+ }
+})
