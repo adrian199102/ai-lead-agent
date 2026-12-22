@@ -1,0 +1,397 @@
+name: ICE reservation concurrency
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reservation-races:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: ice_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ice_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: local-ci-only
+      PGDATABASE: ice_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create isolated reservation fixtures
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon; create role authenticated; create role service_role;
+          create schema extensions;
+          create extension pgcrypto with schema extensions;
+          create table businesses(id uuid primary key);
+          create table website_chat_widgets(id uuid primary key,business_id uuid not null,enabled boolean not null);
+          create table website_chat_sessions(id uuid primary key,business_id uuid not null,widget_id uuid not null,token_hash text not null,expires_at timestamptz not null,contact_consent boolean not null,message_count integer default 0,last_message_at timestamptz,lead_id uuid);
+          create table messages(id uuid primary key,business_id uuid,lead_id uuid,direction text,message text,created_at timestamptz);
+          create table lead_state(business_id uuid,lead_id uuid,budget text,timeline text);
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261125121655_conversation_turns_foundation.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261125121837_conversation_reservation_context_release.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/ice_guardrail_state.sql
+      - name: Run independent connection races
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          b=10000000-0000-0000-0000-000000000001
+          w=20000000-0000-0000-0000-000000000001
+          s=30000000-0000-0000-0000-000000000001
+          h=$(printf 'a%.0s' {1..64})
+          q "insert into businesses values('$b'); insert into website_chat_widgets values('$w','$b',true); insert into website_chat_sessions(id,business_id,widget_id,token_hash,expires_at,contact_consent) values('$s','$b','$w','$h',now()+interval '10 minutes',true)"
+          race(){
+            local first="$1" second="$2"
+            q "begin; $first; select pg_sleep(4); commit" > /tmp/ice-a &
+            local a=$!
+            # Wait until the first connection is sleeping while holding its locks.
+            local ready=0
+            for i in {1..50}; do
+              if [[ $(q "select count(*) from pg_stat_activity where pid<>pg_backend_pid() and wait_event='PgSleep' and query like '%select pg_sleep(4)%'") -ge 1 ]]; then ready=1; break; fi
+              sleep .05
+            done
+            [[ $ready == 1 ]]
+            q "$second" > /tmp/ice-b &
+            local c=$!
+            local blocked=0
+            for i in {1..50}; do
+              if [[ $(q "select count(*) from pg_stat_activity where cardinality(pg_blocking_pids(pid))>0") -ge 1 ]]; then blocked=1; break; fi
+              sleep .05
+            done
+            wait "$a"; wait "$c"
+            [[ $blocked == 1 ]]
+          }
+          for second in race-event-001 race-event-002; do
+            race "select reserve_conversation_turn('$w','$h','race-event-001','Hello')" "select reserve_conversation_turn('$w','$h','$second','Hello')"
+            grep -q '"status": "reserved"' /tmp/ice-a
+            grep -q '"status": "busy"' /tmp/ice-b
+            [[ $(q "select count(*) from conversation_turns where status='processing'") == 1 ]]
+            q "update conversation_turns set status='failed'"
+          done
+          lease=$(q "select reserve_conversation_turn('$w','$h','race-token-001','Hello')->>'id'")
+          race "select reserve_ice_model_attempt('$lease',4000)" "select reserve_ice_model_attempt('$lease',4000)"
+          grep -q '"allow": true' /tmp/ice-a
+          grep -q '"reason": "already_reserved"' /tmp/ice-b
+          [[ $(q "select ice_attempts||':'||ice_accounted_tokens from website_chat_sessions where id='$s'") == 1:4000 ]]
+          q "select release_conversation_turn('$lease')"
+          lease=$(q "select reserve_conversation_turn('$w','$h','race-token-002','Hello')->>'id'")
+          [[ $(q "select reserve_ice_model_attempt('$lease',4000)->>'reason'") == token_limit ]]
+          # Suspended sessions cannot authorize a model, even under competing calls.
+          q "select release_conversation_turn('$lease')"
+          q "update website_chat_sessions set ice_status='human_follow_up',ice_reason='human_review',ice_suspended_at=now() where id='$s'"
+          lease=$(q "select reserve_conversation_turn('$w','$h','race-stop-001','Hello')->>'id'")
+          race "select reserve_ice_model_attempt('$lease',100)" "select reserve_ice_model_attempt('$lease',100)"
+          grep -q '"reason": "human_follow_up"' /tmp/ice-a
+          grep -q '"reason": "human_follow_up"' /tmp/ice-b
+          [[ $(q "select ice_attempts||':'||ice_accounted_tokens from website_chat_sessions where id='$s'") == 1:4000 ]]
+          # A different tenant can reserve while the first tenant holds a session lock.
+          b2=10000000-0000-0000-0000-000000000002
+          w2=20000000-0000-0000-0000-000000000002
+          s2=30000000-0000-0000-0000-000000000002
+          q "insert into businesses values('$b2'); insert into website_chat_widgets values('$w2','$b2',true); insert into website_chat_sessions(id,business_id,widget_id,token_hash,expires_at,contact_consent) values('$s2','$b2','$w2','$h',now()+interval '10 minutes',true)"
+          q "begin; select id from website_chat_sessions where id='$s' for update; select pg_sleep(8); commit" >/tmp/ice-a &
+          a=$!
+          ready=0
+          for i in {1..50}; do
+            if [[ $(q "select count(*) from pg_stat_activity where pid<>pg_backend_pid() and wait_event='PgSleep' and query like '%select pg_sleep(8)%'") -ge 1 ]]; then ready=1; break; fi
+            sleep .05
+          done
+          [[ $ready == 1 ]]
+          q "set statement_timeout='2s'; select reserve_conversation_turn('$w2','$h','race-stop-001','Hello')" >/tmp/ice-b
+          grep -q '"status": "reserved"' /tmp/ice-b
+          kill -0 "$a"
+          wait "$a"
+          [[ $(q "select count(*) from conversation_turns where business_id='$b2' and status='processing'") == 1 ]]
+          echo "Reservation, suspension and tenant independence races passed"
+
+      - name: Test API extraction reservation races
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create schema private;
+          create table public.business_memberships(business_id uuid,user_id uuid,role text);
+          create table public.leads(id uuid primary key,business_id uuid);
+          create table public.inbound_events(business_id uuid,event_key text,payload_hash text,lead_id uuid);
+          create table public.lead_message_events(business_id uuid,event_key text,payload_hash text,lead_id uuid);
+          create function public.check_backend_active_session(uuid,uuid) returns boolean language sql as 'select $2 = ''bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb''::uuid';
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/api_extraction_reservation.sql
+          a=10000000-0000-0000-0000-000000000001
+          b=10000000-0000-0000-0000-000000000002
+          u=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+          s=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+          h=$(printf 'a%.0s' {1..64})
+          j=$(printf 'b%.0s' {1..64})
+          q "insert into business_memberships values('$a','$u','owner'),('$b','$u','agent')"
+          call(){ q "set role service_role; select public.reserve_api_extraction('$1','$u','$s','qualify','$2','$3',null)"; }
+          for i in {1..10}; do call "$a" race-key "$h" > "/tmp/api-race-$i" & done
+          wait
+          [[ $(grep -hxc reserved /tmp/api-race-{1..10} | awk '{s+=$1} END{print s}') == 1 ]]
+          [[ $(grep -hxc busy /tmp/api-race-{1..10} | awk '{s+=$1} END{print s}') == 9 ]]
+          [[ $(call "$a" race-key "$j") == conflict ]]
+          [[ $(call "$b" race-key "$h") == reserved ]]
+          [[ $(q "select public.reserve_api_extraction('$a','$u','$u','qualify','invalid-session','$h',null)") == unauthorized ]]
+          q "update business_memberships set role='viewer' where business_id='$a'"
+          [[ $(call "$a" denied "$h") == forbidden ]]
+          q "update business_memberships set role='owner' where business_id='$a'"
+          [[ $(q "select public.reserve_api_extraction('$a','$u','$s','inbound','missing-lead','$h','$u')") == not_found ]]
+          q "update private.api_extraction_reservations set admitted_at=now()-interval '3 minutes' where business_id='$a'"
+          [[ $(call "$a" race-key "$h") == uncertain ]]
+          q "insert into inbound_events values('$a','race-key','$h','$u')"
+          [[ $(call "$a" race-key "$h") == completed ]]
+          [[ $(q "select count(*) from private.api_extraction_reservations") == 2 ]]
+          [[ $(q "select has_function_privilege('authenticated','public.reserve_api_extraction(uuid,uuid,uuid,text,text,text,uuid)','execute')") == f ]]
+          [[ $(q "select has_function_privilege('anon','public.reserve_api_extraction(uuid,uuid,uuid,text,text,text,uuid)','execute')") == f ]]
+          [[ $(q "select has_table_privilege('authenticated','private.api_extraction_reservations','select')") == f ]]
+          q "create or replace function public.check_backend_active_session(uuid,uuid) returns boolean language sql as 'select null::boolean'"
+          [[ $(call "$a" null-session "$h") == unauthorized ]]
+          q "create or replace function public.check_backend_active_session(uuid,uuid) returns boolean language sql as 'select true'"
+          q "insert into public.leads values('$u','$b'); insert into public.lead_state(business_id,lead_id) values('$b','$u')"
+          [[ $(q "select public.reserve_api_extraction('$a','$u','$s','inbound','foreign-lead','$h','$u')") == not_found ]]
+          [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$h','$u')") == reserved ]]
+          [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$h','$u')") == busy ]]
+          q "insert into public.lead_message_events values('$b','inbound-key','$h','$u')"
+          [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$h','$u')") == completed ]]
+          [[ $(q "select public.reserve_api_extraction('$b','$u','$s','inbound','inbound-key','$j','$u')") == conflict ]]
+          [[ $(q "select count(*) from private.api_extraction_reservations") == 3 ]]
+          echo "API extraction reservation race and access assertions passed"
+
+      - name: Test transactional API persistence authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create schema auth;
+          create table auth.sessions(id uuid primary key,user_id uuid,not_after timestamptz);
+          create function public.create_qualified_lead(uuid,text,text,text,text,text,text,text)
+          returns table(out_lead_id uuid,out_duplicate boolean) language sql as $$ select $1,false $$;
+          create function public.append_assess_and_reply_inbound_message(uuid,uuid,text,text,text,text,text)
+          returns table(out_message_id uuid,out_duplicate boolean,out_budget text,out_timeline text,out_required_fields text[],out_missing_fields text[],out_completeness_score integer,out_next_action text,out_qualification_decision text,out_outbound_message_id uuid,out_outbound_reply text)
+          language sql as $$ select $2,false,$6,$7,array[]::text[],array[]::text[],100,'review'::text,'pending'::text,$2,'reply'::text $$;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/api_extraction_authorized_persistence.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; b uuid:='10000000-0000-0000-0000-000000000002'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; h text:=repeat('a',64);
+          begin
+            insert into auth.sessions values(s,u,null);
+            if not exists(select 1 from public.create_qualified_lead_authorized(u,s,a,'race-key',h,null,null,'test',null,null)) then raise exception 'missing authorized result'; end if;
+            if not exists(select 1 from public.append_assess_and_reply_inbound_message_authorized(u,s,b,u,'inbound-key',h,'test',null,null)) then raise exception 'missing inbound result'; end if;
+            begin
+              perform public.create_qualified_lead_authorized(u,s,a,'missing',h,null,null,'test',null,null);
+              raise exception 'missing reservation accepted';
+            exception when insufficient_privilege then null; end;
+            update public.business_memberships set role='viewer' where business_id=a and user_id=u;
+            begin
+              perform public.create_qualified_lead_authorized(u,s,a,'race-key',h,null,null,'test',null,null);
+              raise exception 'demoted actor accepted';
+            exception when insufficient_privilege then null; end;
+            delete from auth.sessions where id=s;
+            begin
+              perform public.append_assess_and_reply_inbound_message_authorized(u,s,b,u,'inbound-key',h,'test',null,null);
+              raise exception 'revoked session accepted';
+            exception when invalid_authorization_specification then null; end;
+            if has_function_privilege('anon','public.create_qualified_lead_authorized(uuid,uuid,uuid,text,text,text,text,text,text,text)','execute') or has_function_privilege('authenticated','public.create_qualified_lead_authorized(uuid,uuid,uuid,text,text,text,text,text,text,text)','execute') then raise exception 'unsafe ACL'; end if;
+          end $test$;
+          SQL
+
+      - name: Verify persistence locks serialize revocation
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          a=10000000-0000-0000-0000-000000000001
+          u=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+          s=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+          h=$(printf 'a%.0s' {1..64})
+          for mode in session membership; do
+            q "update business_memberships set role='owner' where business_id='$a' and user_id='$u'; insert into auth.sessions values('$s','$u',null) on conflict do nothing"
+            q "begin; select * from public.create_qualified_lead_authorized('$u','$s','$a','race-key','$h',null,null,'test',null,null); select pg_sleep(4); commit" >/tmp/api-auth-first &
+            first=$!
+            ready=0
+            for i in {1..50}; do
+              if [[ $(q "select count(*) from pg_stat_activity where pid<>pg_backend_pid() and wait_event='PgSleep' and query like '%create_qualified_lead_authorized%'") -ge 1 ]]; then ready=1; break; fi
+              sleep .05
+            done
+            [[ $ready == 1 ]]
+            if [[ $mode == session ]]; then
+              q "delete from auth.sessions where id='$s'" &
+            else
+              q "update business_memberships set role='viewer' where business_id='$a' and user_id='$u'" &
+            fi
+            second=$!
+            blocked=0
+            for i in {1..50}; do
+              if [[ $(q "select count(*) from pg_stat_activity where cardinality(pg_blocking_pids(pid))>0") -ge 1 ]]; then blocked=1; break; fi
+              sleep .05
+            done
+            wait "$first"; wait "$second"
+            [[ $blocked == 1 ]]
+            if q "select * from public.create_qualified_lead_authorized('$u','$s','$a','race-key','$h',null,null,'test',null,null)" >/tmp/api-auth-rejected 2>&1; then
+              echo "Revoked actor unexpectedly accepted"; exit 1
+            fi
+            if [[ $mode == session ]]; then grep -q 'Active session required' /tmp/api-auth-rejected; else grep -q 'Forbidden' /tmp/api-auth-rejected; fi
+          done
+
+      - name: Verify extraction reservation ownership
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; v uuid:='cccccccc-cccc-4ccc-8ccc-cccccccccccc'; t uuid:='dddddddd-dddd-4ddd-8ddd-dddddddddddd'; h text:=repeat('a',64);
+          begin
+            update public.business_memberships set role='owner' where business_id=a and user_id=u;
+            insert into public.business_memberships values(a,v,'owner');
+            insert into auth.sessions values(s,u,null),(t,v,null),(v,u,null) on conflict do nothing;
+            if public.reserve_api_extraction(a,u,s,'qualify','ownership-test',h,null) <> 'reserved' then raise exception 'reservation failed'; end if;
+            begin
+              perform public.create_qualified_lead_authorized(v,t,a,'ownership-test',h,null,null,'test',null,null);
+              raise exception 'different actor accepted';
+            exception when insufficient_privilege then null; end;
+            begin
+              perform public.create_qualified_lead_authorized(u,v,a,'ownership-test',h,null,null,'test',null,null);
+              raise exception 'different session accepted';
+            exception when insufficient_privilege then null; end;
+            if not exists(select 1 from public.create_qualified_lead_authorized(u,s,a,'ownership-test',h,null,null,'test',null,null)) then raise exception 'original actor rejected'; end if;
+          end $test$;
+          SQL
+
+      - name: Verify read-only extraction reconciliation
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/api_extraction_reconciliation.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; b uuid:='10000000-0000-0000-0000-000000000002'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; h text:=repeat('a',64); n bigint;
+          begin
+            select count(*) into n from private.api_extraction_reservations;
+            if public.inspect_api_extraction(a,'qualify','absent') is distinct from 'not_reserved' then raise exception 'absent'; end if;
+            if public.inspect_api_extraction(a,'qualify','ownership-test') is distinct from 'busy' then raise exception 'busy'; end if;
+            if public.inspect_api_extraction(b,'qualify','ownership-test') is distinct from 'not_reserved' then raise exception 'tenant scope'; end if;
+            if public.inspect_api_extraction(a,'qualify','race-key') is distinct from 'completed' then raise exception 'completed'; end if;
+            if public.inspect_api_extraction(b,'inbound','inbound-key') is distinct from 'completed' then raise exception 'inbound completed'; end if;
+            update private.api_extraction_reservations set admitted_at=clock_timestamp()-interval '3 minutes' where business_id=a and operation='qualify' and event_key='ownership-test';
+            if public.inspect_api_extraction(a,'qualify','ownership-test') is distinct from 'uncertain' then raise exception 'uncertain'; end if;
+            if public.reserve_api_extraction(a,u,s,'qualify','ownership-test',h,null) is distinct from 'uncertain' then raise exception 'unsafe readmission'; end if;
+            insert into public.inbound_events values(a,'ownership-test',repeat('b',64),u);
+            if public.inspect_api_extraction(a,'qualify','ownership-test') is distinct from 'conflict' then raise exception 'conflict'; end if;
+            if (select count(*) from private.api_extraction_reservations) <> n then raise exception 'reservation count changed'; end if;
+            if has_function_privilege('anon','public.inspect_api_extraction(uuid,text,text)','execute') or has_function_privilege('authenticated','public.inspect_api_extraction(uuid,text,text)','execute') or not has_function_privilege('service_role','public.inspect_api_extraction(uuid,text,text)','execute') then raise exception 'unsafe ACL'; end if;
+          end $test$;
+          SQL
+
+      - name: Verify terminal closure and inbound ownership
+        run: |
+          psql -v ON_ERROR_STOP=1 -f supabase/drafts/api_extraction_controlled_recovery.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; b uuid:='10000000-0000-0000-0000-000000000002'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; v uuid:='cccccccc-cccc-4ccc-8ccc-cccccccccccc'; t uuid:='dddddddd-dddd-4ddd-8ddd-dddddddddddd'; h text:=repeat('a',64);
+          begin
+            if public.reserve_api_extraction(a,u,s,'qualify','close-test',h,null) is distinct from 'reserved' then raise exception 'admission'; end if;
+            if public.close_abandoned_api_extraction(a,u,s,'qualify','close-test','abandoned') is distinct from 'busy' then raise exception 'premature closure'; end if;
+            if public.close_abandoned_api_extraction(b,v,t,'qualify','close-test','abandoned') is distinct from 'forbidden' then raise exception 'cross tenant closure'; end if;
+            if public.close_abandoned_api_extraction(a,u,t,'qualify','close-test','abandoned') is distinct from 'unauthorized' then raise exception 'invalid session'; end if;
+            update private.api_extraction_reservations set admitted_at=clock_timestamp()-interval '3 minutes' where business_id=a and event_key='close-test';
+            if public.close_abandoned_api_extraction(a,v,t,'qualify','close-test','abandoned') is distinct from 'closed' then raise exception 'owner closure'; end if;
+            if public.close_abandoned_api_extraction(a,u,s,'qualify','close-test','operator_cancelled') is distinct from 'closed' then raise exception 'repeat closure'; end if;
+            if not exists(select 1 from private.api_extraction_reservations where business_id=a and event_key='close-test' and closed_by=v and closed_at is not null and closure_reason='abandoned') then raise exception 'audit overwritten'; end if;
+            if public.inspect_api_extraction(a,'qualify','close-test') is distinct from 'closed' then raise exception 'inspection'; end if;
+            if public.reserve_api_extraction(a,u,s,'qualify','close-test',h,null) is distinct from 'closed' then raise exception 'readmission'; end if;
+            begin
+              perform public.create_qualified_lead_authorized(u,s,a,'close-test',h,null,null,'test',null,null);
+              raise exception 'late persistence accepted';
+            exception when insufficient_privilege then null; end;
+            if public.close_abandoned_api_extraction(a,u,s,'qualify','race-key','abandoned') is distinct from 'persisted' then raise exception 'completed closure'; end if;
+            if public.reserve_api_extraction(b,u,s,'inbound','inbound-owner-test',h,u) is distinct from 'reserved' then raise exception 'inbound admission'; end if;
+            begin
+              perform public.append_assess_and_reply_inbound_message_authorized(u,v,b,u,'inbound-owner-test',h,'test',null,null);
+              raise exception 'different session accepted';
+            exception when insufficient_privilege then null; end;
+            if not exists(select 1 from public.append_assess_and_reply_inbound_message_authorized(u,s,b,u,'inbound-owner-test',h,'test',null,null)) then raise exception 'original inbound actor rejected'; end if;
+            if public.close_abandoned_api_extraction(b,u,s,'inbound','inbound-owner-test','abandoned') is distinct from 'forbidden' then raise exception 'agent closure'; end if;
+            if has_function_privilege('anon','public.close_abandoned_api_extraction(uuid,uuid,uuid,text,text,text)','execute') or has_function_privilege('authenticated','public.close_abandoned_api_extraction(uuid,uuid,uuid,text,text,text)','execute') then raise exception 'unsafe closure ACL'; end if;
+          end $test$;
+          SQL
+
+      - name: Verify concurrent closure versus persistence
+        shell: bash
+        run: |
+          set -euo pipefail
+          q(){ psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"; }
+          a=10000000-0000-0000-0000-000000000001
+          u=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+          s=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+          v=cccccccc-cccc-4ccc-8ccc-cccccccccccc
+          t=dddddddd-dddd-4ddd-8ddd-dddddddddddd
+          h=$(printf 'a%.0s' {1..64})
+          # Make the fixture persistence function actually record the event.
+          q "create or replace function public.create_qualified_lead(uuid,text,text,text,text,text,text,text) returns table(out_lead_id uuid,out_duplicate boolean) language sql as \$\$ insert into public.inbound_events values(\$1,\$2,\$3,\$1) returning lead_id,false \$\$"
+          for mode in persist-first close-first; do
+            [[ $(q "select public.reserve_api_extraction('$a','$u','$s','qualify','$mode','$h',null)") == reserved ]]
+            q "update private.api_extraction_reservations set admitted_at=clock_timestamp()-interval '3 minutes' where business_id='$a' and event_key='$mode'"
+            persist="select * from public.create_qualified_lead_authorized('$u','$s','$a','$mode','$h',null,null,'test',null,null)"
+            close="select public.close_abandoned_api_extraction('$a','$v','$t','qualify','$mode','abandoned')"
+            if [[ $mode == persist-first ]]; then first_sql="$persist"; second_sql="$close"; else first_sql="$close"; second_sql="$persist"; fi
+            q "begin; $first_sql; select pg_sleep(4); commit" >/tmp/closure-first &
+            first=$!
+            ready=0
+            for i in {1..60}; do
+              if [[ $(q "select count(*) from pg_stat_activity where pid<>pg_backend_pid() and wait_event='PgSleep' and query like '%$mode%'") -ge 1 ]]; then ready=1; break; fi
+              sleep .05
+            done
+            [[ $ready == 1 ]]
+            q "$second_sql" >/tmp/closure-second 2>&1 &
+            second=$!
+            blocked=0
+            for i in {1..60}; do
+              if [[ $(q "select count(*) from pg_stat_activity where cardinality(pg_blocking_pids(pid))>0 and query like '%$mode%'") -ge 1 ]]; then blocked=1; break; fi
+              sleep .05
+            done
+            wait "$first"
+            rc=0; wait "$second" || rc=$?
+            [[ $blocked == 1 ]]
+            if [[ $mode == persist-first ]]; then
+              [[ $rc == 0 ]]; grep -qx persisted /tmp/closure-second
+              [[ $(q "select count(*) from inbound_events where business_id='$a' and event_key='$mode'") == 1 ]]
+              [[ $(q "select public.inspect_api_extraction('$a','qualify','$mode')") == completed ]]
+            else
+              [[ $rc != 0 ]]; grep -q 'Reservation required' /tmp/closure-second
+              [[ $(q "select count(*) from inbound_events where business_id='$a' and event_key='$mode'") == 0 ]]
+              [[ $(q "select public.inspect_api_extraction('$a','qualify','$mode')") == closed ]]
+            fi
+          done
+
+      - name: Validate consolidated migration on clean reservation schema
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          drop function public.close_abandoned_api_extraction(uuid,uuid,uuid,text,text,text);
+          drop function public.inspect_api_extraction(uuid,text,text);
+          drop function public.create_qualified_lead_authorized(uuid,uuid,uuid,text,text,text,text,text,text,text);
+          drop function public.append_assess_and_reply_inbound_message_authorized(uuid,uuid,uuid,uuid,text,text,text,text,text);
+          drop function public.reserve_api_extraction(uuid,uuid,uuid,text,text,text,uuid);
+          drop table private.api_extraction_reservations;
+          \i supabase/drafts/prd_sec_010_api_extraction_enforcement.sql
+          do $test$
+          declare a uuid:='10000000-0000-0000-0000-000000000001'; u uuid:='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; s uuid:='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; h text:=repeat('a',64);
+          begin
+            if public.reserve_api_extraction(a,u,s,'qualify','consolidated-test',h,null) is distinct from 'reserved' then raise exception 'admission'; end if;
+            if public.inspect_api_extraction(a,'qualify','consolidated-test') is distinct from 'busy' then raise exception 'inspection'; end if;
+            if not exists(select 1 from public.create_qualified_lead_authorized(u,s,a,'consolidated-test',h,null,null,'test',null,null)) then raise exception 'persistence'; end if;
+            if public.inspect_api_extraction(a,'qualify','consolidated-test') is distinct from 'completed' then raise exception 'completion'; end if;
+            if public.close_abandoned_api_extraction(a,u,s,'qualify','consolidated-test','abandoned') is distinct from 'persisted' then raise exception 'closure'; end if;
+          end $test$;
+          rollback;
+          SQL

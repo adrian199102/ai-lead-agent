@@ -1,0 +1,95 @@
+name: Frontend build
+on:
+  pull_request:
+  push:
+    branches: [feature/secure-lead-qualification, main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Mandatory frontend dependency security audit
+        run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://rrpglnllrdvculbslxnn.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
+      - name: Compile staged PRD-SEC-008 frontend integration
+        working-directory: .
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs'
+          import {createHash} from 'node:crypto'
+          const drafts='supabase/drafts/'
+          const entries=[...JSON.parse(readFileSync(drafts+'frontend-session-integration.json','utf8')),JSON.parse(readFileSync(drafts+'frontend-session-middleware.json','utf8'))]
+          if(entries.length!==10) throw Error('Unexpected integration scope')
+          for(const entry of entries){
+            if(!entry.path.startsWith('web/') || entry.path.includes('..')) throw Error('Invalid path')
+            const original=readFileSync(entry.path)
+            const hash=createHash('sha1').update('blob '+original.length+'\0').update(original).digest('hex')
+            if(hash!==entry.baseBlob && original.toString('utf8')!==entry.source) throw Error('Stale candidate: '+entry.path)
+            writeFileSync(entry.path,entry.source)
+          }
+          writeFileSync('web/lib/supabase/active-session.ts',readFileSync(drafts+'frontend-active-session.ts'))
+          JS
+          cd web
+          npm run lint
+          npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://rrpglnllrdvculbslxnn.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_build_placeholder
+      - name: PRD-SEC-008 frontend session guard runtime regression
+        working-directory: .
+        run: |
+          node --experimental-strip-types --disable-warning=ExperimentalWarning --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {verifyCurrentActiveSession} from './supabase/drafts/frontend-active-session.ts'
+          const user={id:'qa-user'}
+          for(const [auth,probe,expected,calls] of [
+            [{data:{user},error:null},{data:true,error:null},200,1],
+            [{data:{user},error:null},{data:false,error:null},401,1],
+            [{data:{user:null},error:null},null,401,0],
+            [{data:{user},error:{message:'invalid token'}},null,401,0],
+            [{data:{user},error:null},{data:null,error:null},503,1],
+            [{data:{user},error:null},{data:true,error:{message:'unavailable'}},503,1],
+            [{data:{user},error:null},new Error('network'),503,1],
+            [new Error('network'),null,503,0]
+          ]){
+            let count=0
+            const db={auth:{getUser:async()=>{if(auth instanceof Error)throw auth;return auth}},rpc:async(name)=>{count++;assert.equal(name,'check_current_active_session');if(probe instanceof Error)throw probe;return probe}}
+            const result=await verifyCurrentActiveSession(db)
+            assert.equal(result.status,expected)
+            assert.equal(result.user,expected===200?user:null)
+            assert.equal(count,calls)
+          }
+          console.log('8 frontend session guard runtime cases passed')
+          JS
+
+      - name: PRD-SEC-009 password form contract regression
+        working-directory: .
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {readFileSync} from 'node:fs'
+          const login=readFileSync('web/components/login-form.tsx','utf8')
+          const reset=readFileSync('web/app/reset-password/page.tsx','utf8')
+          assert.ok(login.includes('minLength={signup ? 12 : undefined}'))
+          assert.ok(login.includes('if (signup && !forgot && password.length < 12)'))
+          assert.ok(login.indexOf('password.length < 12') < login.indexOf('await supabase.auth.signUp'))
+          assert.ok(login.includes('await supabase.auth.signInWithPassword({ email, password })'))
+          assert.ok(login.includes('Use at least 12 characters.'))
+          assert.ok(reset.includes('if(password.length<12)return'))
+          assert.ok(reset.includes('auth.updateUser({password})'))
+          assert.ok(reset.includes("auth.signOut({scope:'global'})"))
+          console.log('8 password form source contract assertions passed (not hosted Auth enforcement)')
+          JS
