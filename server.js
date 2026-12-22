@@ -1,5 +1,5 @@
 import { verifySandboxStarterCatalog } from './src/services/paddleSandboxCatalog.js'
-import { startSandboxCheckout, sandboxPreview } from './src/services/paddleSandboxCheckout.js'
+import { startSandboxCheckout, resumeSandboxCheckout, sandboxPreview } from './src/services/paddleSandboxCheckout.js'
 import { receiveSandboxEvent } from './src/services/paddleSandboxEvents.js'
 import { reconcileSandboxInitialPayment, reconciliationEnabled } from './src/services/paddleSandboxSettlement.js'
 import { reserveApiExtraction } from './src/services/apiExtractionAdmission.js'
@@ -71,6 +71,13 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
     const auth=await billingOwner(request,reply)
     if(reply.sent) return
     const result=await startSandboxCheckout({db,env,auth,businessId:request.body.business_id,fetchImpl:paddleFetch})
+    return reply.code(result.status).send(result.transactionId?{transaction_id:result.transactionId}:{error:result.error})
+  })
+  fastify.post('/v1/billing/sandbox/checkout/resume',{schema:{body:billingBody}},async(request,reply)=>{
+    if(!sandboxPreview(env)||env.SUPABASE_URL!=='https://rrpglnllrdvculbslxnn.supabase.co'||env.PADDLE_SANDBOX_CHECKOUT_ENABLED!=='true'||!env.PADDLE_SANDBOX_QA_BUSINESS_ID||request.body.business_id!==env.PADDLE_SANDBOX_QA_BUSINESS_ID) return reply.code(404).header('Cache-Control','no-store').send({error:'Not found'})
+    const auth=await billingOwner(request,reply)
+    if(reply.sent) return
+    const result=await resumeSandboxCheckout({db,env,auth,businessId:request.body.business_id,fetchImpl:paddleFetch})
     return reply.code(result.status).send(result.transactionId?{transaction_id:result.transactionId}:{error:result.error})
   })
   // Owner-triggered, opt-in evidence reconciliation. No entitlement or payment writes.

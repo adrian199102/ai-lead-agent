@@ -13,6 +13,8 @@ on:
       - 'supabase/tests/part13_sandbox_simulation_events.sql'
       - 'supabase/drafts/part13_initial_payment_evidence.sql'
       - 'supabase/tests/part13_initial_payment_evidence.sql'
+      - 'supabase/drafts/part13_checkout_resume.sql'
+      - 'supabase/tests/part13_checkout_resume.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -134,3 +136,10 @@ jobs:
           cmp supabase/drafts/part13_initial_payment_evidence.sql supabase/migrations/20261222105856_part13_initial_payment_evidence.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261222105856_part13_initial_payment_evidence.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_initial_payment_evidence.sql
+
+      - name: Rehearse secure read-only checkout resumption
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_checkout_resume.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_checkout_resume.sql

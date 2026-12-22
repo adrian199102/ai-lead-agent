@@ -7,7 +7,7 @@ test('sandbox checkout is off without opt-in and production billing is not avail
  const db={auth:{getUser:()=>assert.fail('unexpected auth')}}
  const app=buildApp({db,env:{...env,VERCEL_ENV:'production'},paddleFetch:()=>assert.fail('unexpected provider')})
  try {
-  for(const url of ['/v1/billing/sandbox/catalog','/v1/billing/sandbox/checkout']){
+  for(const url of ['/v1/billing/sandbox/catalog','/v1/billing/sandbox/checkout','/v1/billing/sandbox/checkout/resume']){
    const res=await app.inject({method:'POST',url,payload:{business_id:'11111111-1111-4111-8111-111111111111'}})
    assert.equal(res.statusCode,404,res.body)
   }
@@ -42,12 +42,12 @@ test('sandbox checkout rejects disabled, wrong-project, unconfigured and non-QA 
  const config={...env,SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_CHECKOUT_ENABLED:'true',PADDLE_SANDBOX_QA_BUSINESS_ID:qa}
  for(const [candidate,business_id] of [[{...config,PADDLE_SANDBOX_CHECKOUT_ENABLED:'false'},qa],[{...config,SUPABASE_URL:'https://sxtqlsbdhwppusilpfyg.supabase.co'},qa],[{...config,PADDLE_SANDBOX_QA_BUSINESS_ID:undefined},qa],[config,foreign],[{...config,VERCEL_ENV:'production'},qa],[{...config,PADDLE_ENVIRONMENT:'production'},qa]]){
   const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:candidate,paddleFetch:()=>assert.fail('unexpected provider')})
-  try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/checkout',payload:{business_id}});assert.equal(res.statusCode,404,res.body)}finally{await app.close()}
+  try{for(const url of ['/v1/billing/sandbox/checkout','/v1/billing/sandbox/checkout/resume']){const res=await app.inject({method:'POST',url,payload:{business_id}});assert.equal(res.statusCode,404,res.body)}}finally{await app.close()}
  }
 })
 
 test('allowlisted sandbox checkout still requires authentication',async()=>{
  const qa='11111111-1111-4111-8111-111111111111'
  const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:{...env,SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_CHECKOUT_ENABLED:'true',PADDLE_SANDBOX_QA_BUSINESS_ID:qa},paddleFetch:()=>assert.fail('unexpected provider')})
- try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/checkout',payload:{business_id:qa}});assert.equal(res.statusCode,401,res.body)}finally{await app.close()}
+ try{for(const url of ['/v1/billing/sandbox/checkout','/v1/billing/sandbox/checkout/resume']){const res=await app.inject({method:'POST',url,payload:{business_id:qa}});assert.equal(res.statusCode,401,res.body)}}finally{await app.close()}
 })
