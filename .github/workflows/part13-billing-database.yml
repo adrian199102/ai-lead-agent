@@ -15,6 +15,8 @@ on:
       - 'supabase/tests/part13_initial_payment_evidence.sql'
       - 'supabase/drafts/part13_checkout_resume.sql'
       - 'supabase/tests/part13_checkout_resume.sql'
+      - 'supabase/drafts/part13_subscription_observation.sql'
+      - 'supabase/tests/part13_subscription_observation.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -144,3 +146,10 @@ jobs:
           cmp supabase/drafts/part13_checkout_resume.sql supabase/migrations/20261222113249_part13_checkout_resume.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261222113249_part13_checkout_resume.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_checkout_resume.sql
+
+      - name: Rehearse sandbox subscription observations and stale replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_subscription_observation.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_subscription_observation.sql
