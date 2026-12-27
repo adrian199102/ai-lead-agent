@@ -23,6 +23,8 @@ on:
       - 'supabase/tests/part13_trial_usage_budget*.sql'
       - 'supabase/drafts/part13_preview_trial_admission.sql'
       - 'supabase/tests/part13_preview_trial_admission.sql'
+      - 'supabase/drafts/part13_billing_status.sql'
+      - 'supabase/tests/part13_billing_status.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -198,5 +200,15 @@ jobs:
           set -euo pipefail
           test "$PGHOST" = localhost
           test "$PGDATABASE" = bootstrap_rehearsal
-          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_preview_trial_admission.sql
+          cmp supabase/drafts/part13_preview_trial_admission.sql supabase/migrations/20261227112431_part13_preview_trial_admission.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227112431_part13_preview_trial_admission.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_preview_trial_admission.sql
+
+      - name: Rehearse owner billing status and entitlement isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = localhost
+          test "$PGDATABASE" = bootstrap_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_billing_status.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_billing_status.sql

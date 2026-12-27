@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import SandboxBillingStatus from './sandbox-billing-status'
 import SandboxCheckout from './sandbox-checkout'
 import SandboxReconciliation from './sandbox-reconciliation'
 import SandboxSubscription from './sandbox-subscription'
@@ -22,6 +23,15 @@ export default async function BillingSandbox({searchParams}:{searchParams:Promis
  const params=await searchParams
  if(params._ptxn!==undefined)notFound()
  const selected=params.business?workspaces.find(w=>w.id===params.business):workspaces[0]
+ const statusEnabled=!!selected&&process.env.BILLING_SANDBOX_STATUS_ENABLED==='true'&&
+  (selected.id===process.env.PADDLE_SANDBOX_QA_BUSINESS_ID||selected.id===process.env.BILLING_TRIAL_ADMISSION_QA_BUSINESS_ID)
+ let billingStatus:unknown=null
+ if(statusEnabled&&selected){
+  try {
+   const {data,error}=await db.rpc('inspect_workspace_billing_status',{p_business_id:selected.id})
+   if(!error)billingStatus=data
+  }catch{/* Do not expose internal data or errors. */}
+ }
  let result='not_requested'
  if(selected&&params.verify==='1'){
   result='unavailable'
@@ -41,6 +51,7 @@ export default async function BillingSandbox({searchParams}:{searchParams:Promis
  {!selected?<p className="mt-6 text-slate-600">No authorized owner workspace selected.</p>:<><div className="mt-6 flex flex-wrap gap-2">{workspaces.map(w=><Link key={w.id} href={'/billing-sandbox?business='+w.id} className={'rounded-xl border px-4 py-2 text-sm '+(w.id===selected.id?'bg-indigo-600 text-white':'bg-white')}>{w.name}</Link>)}</div><div className="mt-6 rounded-xl border p-5"><p className="font-semibold">Starter · USD 29/month</p><p className="mt-2 text-sm text-slate-500">Workspace: {selected.name}</p><Link href={'/billing-sandbox?business='+selected.id+'&verify=1'} className="mt-4 inline-block rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white" prefetch={false}>Verify sandbox catalog</Link>
  {result==='verified'&&<p role="status" className="mt-4 rounded-lg bg-green-50 p-3 font-medium text-green-800">PASS — Starter catalog verified against Paddle Sandbox.</p>}
  {result==='unavailable'&&<p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Catalog verification unavailable or configuration mismatch. No checkout was created.</p>}
+ {statusEnabled&&<SandboxBillingStatus value={billingStatus}/>}
  {selected.id===process.env.PADDLE_SANDBOX_QA_BUSINESS_ID&&process.env.PADDLE_SANDBOX_CHECKOUT_ENABLED==='true'&&/^test_[a-z0-9]+$/i.test(process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN||'')&&<SandboxCheckout businessId={selected.id} token={process.env.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN!}/>}
  {selected.id===process.env.PADDLE_SANDBOX_QA_BUSINESS_ID&&process.env.PADDLE_SANDBOX_RECONCILIATION_ENABLED==='true'&&<SandboxReconciliation businessId={selected.id}/>}
  {selected.id===process.env.PADDLE_SANDBOX_QA_BUSINESS_ID&&process.env.PADDLE_SANDBOX_LIFECYCLE_ENABLED==='true'&&<SandboxSubscription businessId={selected.id}/>}
