@@ -222,5 +222,15 @@ jobs:
           set -euo pipefail
           test "$PGHOST" = localhost
           test "$PGDATABASE" = bootstrap_rehearsal
-          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_trial_usage_receipts.sql
+          cmp supabase/drafts/part13_trial_usage_receipts.sql supabase/migrations/20261227114350_part13_trial_usage_receipts.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227114350_part13_trial_usage_receipts.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_usage_receipts.sql
+
+      - name: Rehearse original checkout owner portal authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = localhost
+          test "$PGDATABASE" = bootstrap_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_sandbox_portal.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_sandbox_portal.sql

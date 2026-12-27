@@ -3,6 +3,7 @@ import { startSandboxCheckout, resumeSandboxCheckout, sandboxPreview } from './s
 import { receiveSandboxEvent } from './src/services/paddleSandboxEvents.js'
 import { reconcileSandboxInitialPayment, reconciliationEnabled } from './src/services/paddleSandboxSettlement.js'
 import { observeSandboxSubscription, lifecycleEnabled } from './src/services/paddleSandboxLifecycle.js'
+import { createSandboxPortal, portalEnabled } from './src/services/paddleSandboxPortal.js'
 import { paymentReviewEnabled, reviewSandboxPaymentBatch } from './src/services/paddleSandboxPaymentReview.js'
 import { extractWithTrialReceipt } from './src/services/trialUsageReceipt.js'
 import { reserveApiExtraction } from './src/services/apiExtractionAdmission.js'
@@ -115,6 +116,17 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
       reauthorize:async()=>{const next=await billingOwner(request,reply);return !reply.sent&&next?.user?.id===auth.user.id&&next?.sessionId===auth.sessionId}})
     if(reply.sent)return
     return reply.code(result.status).send({result:result.result})
+  })
+  // QA-only temporary portal session; original payer + verified provider email.
+  fastify.post('/v1/billing/sandbox/portal',{schema:{body:billingBody}},async(request,reply)=>{
+    reply.header('Cache-Control','no-store').header('Referrer-Policy','no-referrer')
+    if(!portalEnabled(env)||request.body.business_id!==env.PADDLE_SANDBOX_QA_BUSINESS_ID)return reply.code(404).send({error:'Not found'})
+    const auth=await billingOwner(request,reply)
+    if(reply.sent)return
+    const result=await createSandboxPortal({db,env,auth,businessId:request.body.business_id,fetchImpl:paddleFetch,
+      reauthorize:async()=>{const next=await billingOwner(request,reply);return !reply.sent&&next?.user?.id===auth.user.id&&next?.sessionId===auth.sessionId&&next?.user?.email===auth.user.email}})
+    if(reply.sent)return
+    return reply.code(result.status).send(result.url?{url:result.url}:{error:result.error})
   })
   // Encapsulated parser: all non-webhook JSON routes retain Fastify's default.
   fastify.register(async scoped=>{
