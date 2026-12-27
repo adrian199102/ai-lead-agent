@@ -212,5 +212,6 @@ jobs:
           set -euo pipefail
           test "$PGHOST" = localhost
           test "$PGDATABASE" = bootstrap_rehearsal
-          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_sandbox_portal.sql
+          cmp supabase/drafts/part13_sandbox_portal.sql supabase/migrations/20261227115921_part13_sandbox_portal.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227115921_part13_sandbox_portal.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_sandbox_portal.sql
