@@ -93,3 +93,7 @@ jobs:
           assert.ok(reset.includes("auth.signOut({scope:'global'})"))
           console.log('8 password form source contract assertions passed (not hosted Auth enforcement)')
           JS
+
+      - name: Part 13 sandbox portal frontend contract and mocked runtime
+        working-directory: .
+        run: node --experimental-strip-types --test test/sandbox-portal-frontend.test.mjs
