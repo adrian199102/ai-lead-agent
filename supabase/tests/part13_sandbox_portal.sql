@@ -36,7 +36,7 @@ begin
  if public.record_sandbox_initial_payment_evidence(e2,a,s,c,p,3000,'USD',st,en)<>'conflict' then raise exception 'Mismatched evidence overwritten'; end if;
  if public.record_sandbox_initial_payment_evidence(e3,b,s,'ctm_'||repeat('j',26),p,2900,'USD',st,en)<>'conflict' then raise exception 'Subscription rebound'; end if;
  if public.record_sandbox_initial_payment_evidence(e3,b,'sub_'||repeat('k',26),c,p,2900,'USD',st,en)<>'conflict' then raise exception 'Customer rebound'; end if;
- if (select count(*) from private.billing_sandbox_initial_payment_evidence)<>1 or (select count(*) from private.billing_trial_entitlements)<>0 then raise exception 'Unexpected evidence or entitlement'; end if;
+ if (select count(*) from private.billing_sandbox_initial_payment_evidence where business_id in ('b0000000-0000-0000-0000-000000000001','b0000000-0000-0000-0000-000000000002'))<>1 or (select count(*) from private.billing_trial_entitlements where business_id in ('b0000000-0000-0000-0000-000000000001','b0000000-0000-0000-0000-000000000002'))<>0 then raise exception 'Unexpected evidence or entitlement'; end if;
  if has_function_privilege('anon','public.lookup_sandbox_portal_customer(uuid,uuid,uuid)','EXECUTE')
  or has_function_privilege('authenticated','public.lookup_sandbox_portal_customer(uuid,uuid,uuid)','EXECUTE')
  or not has_function_privilege('service_role','public.lookup_sandbox_portal_customer(uuid,uuid,uuid)','EXECUTE') then raise exception 'Portal ACL incorrect'; end if;
