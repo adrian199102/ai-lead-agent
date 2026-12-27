@@ -1,6 +1,7 @@
 import { SALES_MODEL } from './salesModel.js'
 // Create a fresh store for each request; never share it across requests.
-export function createConversationStore(db,{model=SALES_MODEL,clock=Date.now,guardrailsEnabled=false,salesDecisionsEnabled=false}={}) {
+export function createConversationStore(db,{model=SALES_MODEL,clock=Date.now,guardrailsEnabled=false,salesDecisionsEnabled=false,trialScope=null}={}) {
+ if(trialScope!==null&&!guardrailsEnabled) throw new Error('Trial admission requires ICE guardrails')
  const pending=new Map()
  async function rpc(name,args){
   const {data,error}=await db.rpc(name,args)
@@ -23,7 +24,7 @@ export function createConversationStore(db,{model=SALES_MODEL,clock=Date.now,gua
  },
  async authorizeModel(id,tokens){
   if(!pending.has(id)) throw new Error('Unknown reservation')
-  return rpc('reserve_ice_model_attempt',{p_lease_id:id,p_tokens:tokens})
+  return trialScope===null?rpc('reserve_ice_model_attempt',{p_lease_id:id,p_tokens:tokens}):rpc('reserve_preview_trial_ice_model_attempt',{p_lease_id:id,p_tokens:tokens,p_qa_business_id:trialScope})
  },
  async commit(id,result){
   const turn=pending.get(id)

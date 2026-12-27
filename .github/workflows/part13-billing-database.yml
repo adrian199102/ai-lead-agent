@@ -21,6 +21,8 @@ on:
       - 'supabase/tests/part13_renewal_adjustment_evidence.sql'
       - 'supabase/drafts/part13_trial_usage_budget.sql'
       - 'supabase/tests/part13_trial_usage_budget*.sql'
+      - 'supabase/drafts/part13_preview_trial_admission.sql'
+      - 'supabase/tests/part13_preview_trial_admission.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -189,3 +191,12 @@ jobs:
           printf 'limit\nreserved\n' > "$tmp/expected"
           diff -u "$tmp/expected" "$tmp/actual"
           test "$(psql -X -qAt -v ON_ERROR_STOP=1 -c "select count(*)||':'||sum(reserved_tokens) from private.billing_trial_usage_reservations where business_id='b0000000-0000-0000-0000-000000000021'")" = '1:75'
+
+      - name: Rehearse Preview trial admission scope and atomic ICE rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = localhost
+          test "$PGDATABASE" = bootstrap_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_preview_trial_admission.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_preview_trial_admission.sql

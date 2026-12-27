@@ -10,6 +10,23 @@ export function normalizeBudget(value) {
   return null
 }
 
+// Same messages used by the reservation estimator and the actual provider call.
+export function qualificationMessages(message) {
+ return [
+      {
+        role: 'system',
+        content: 'Extract budget and timeline from the lead message. Budget may be a customer-selected range (e.g. USD $5,000–$14,999 or PHP ₱5,000–₱14,999) rather than an exact amount; preserve the range verbatim and never invent a precise number. Return a JSON object with keys budget and timeline. Use null for information not provided. Never invent details.'
+      },
+      { role: 'user', content: message }
+    ]
+}
+export function estimateQualificationReservation(message) {
+ const messages=qualificationMessages(message)
+ // Conservative UTF-8 byte estimate plus framing allowance and full completion cap.
+ // This is a reservation estimate, not a provider invoice or a hard dollar ceiling.
+ return messages.reduce((sum,item)=>sum+Buffer.byteLength(item.role,'utf8')+Buffer.byteLength(item.content,'utf8'),128)+completionSettings().max_completion_tokens
+}
+
 export async function qualificationAgent(message, {client} = {}) {
   // The selected budget band is supplied explicitly by the customer-facing form.
   // Preserve it as a category, not a falsely precise numeric amount.
@@ -20,13 +37,7 @@ export async function qualificationAgent(message, {client} = {}) {
   const openai = client ?? (await import('../services/openai.js')).default
   const completion = await openai.chat.completions.create({
     ...completionSettings(),
-    messages: [
-      {
-        role: 'system',
-        content: 'Extract budget and timeline from the lead message. Budget may be a customer-selected range (e.g. USD $5,000–$14,999 or PHP ₱5,000–₱14,999) rather than an exact amount; preserve the range verbatim and never invent a precise number. Return a JSON object with keys budget and timeline. Use null for information not provided. Never invent details.'
-      },
-      { role: 'user', content: message }
-    ],
+    messages: qualificationMessages(message),
   }, completionOptions)
   if (completion.choices[0]?.finish_reason !== 'stop') throw new Error('Incomplete extraction')
 

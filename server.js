@@ -5,6 +5,7 @@ import { reconcileSandboxInitialPayment, reconciliationEnabled } from './src/ser
 import { observeSandboxSubscription, lifecycleEnabled } from './src/services/paddleSandboxLifecycle.js'
 import { paymentReviewEnabled, reviewSandboxPaymentBatch } from './src/services/paddleSandboxPaymentReview.js'
 import { reserveApiExtraction } from './src/services/apiExtractionAdmission.js'
+import { trialAdmissionScope, matchesTrialScope } from './src/services/trialAdmission.js'
 import { verifyActiveSession } from './src/services/activeSession.js'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
@@ -13,10 +14,11 @@ import Fastify from 'fastify'
 import { timingSafeEqual, createHash } from 'node:crypto'
 import { orchestrateConversation } from './src/services/conversationOrchestrator.js'
 import { createConversationStore } from './src/services/conversationStore.js'
-import { qualificationAgent } from './src/agents/qualificationAgent.js'
+import { qualificationAgent, estimateQualificationReservation } from './src/agents/qualificationAgent.js'
 import { qualifyNewLead, payloadHash } from './src/services/leads.js'
 
 export function buildApp({ extract = qualificationAgent, db, env = process.env, paddleFetch = fetch } = {}) {
+  const trialScope=trialAdmissionScope(env)
   const fastify = Fastify({ logger: env.NODE_ENV !== 'test' })
   const messageSchema = {
     type: 'object', required: ['message'], additionalProperties: false,
@@ -137,7 +139,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
     const {widget_id,token,event_key,message}=request.body
     if(!message.trim()) return reply.code(400).send({error:'Invalid message'})
     try{
-      const result=await orchestrateConversation({widgetId:widget_id,tokenHash:createHash('sha256').update(token).digest('hex'),eventKey:event_key,message},{store:createConversationStore(db,{guardrailsEnabled:env.ICE_GUARDRAILS_ENABLED==='true',salesDecisionsEnabled:env.ICE_SALES_DECISIONS_ENABLED==='true'}),guardrailsEnabled:env.ICE_GUARDRAILS_ENABLED==='true'})
+      const result=await orchestrateConversation({widgetId:widget_id,tokenHash:createHash('sha256').update(token).digest('hex'),eventKey:event_key,message},{store:createConversationStore(db,{guardrailsEnabled:env.ICE_GUARDRAILS_ENABLED==='true',salesDecisionsEnabled:env.ICE_SALES_DECISIONS_ENABLED==='true',trialScope}),guardrailsEnabled:env.ICE_GUARDRAILS_ENABLED==='true'})
       if(result.status==='busy') return reply.code(429).send({error:'Message processing; retry shortly'})
       return reply.header('Cache-Control','no-store').send({result:{out_lead_id:result.leadId,out_reply:result.reply,out_completeness:result.completeness,out_next_action:result.nextAction}})
     }catch(error){
@@ -186,7 +188,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
       if (existing.payload_hash !== hash) return reply.code(409).send({ error: 'Idempotency key conflict' })
       return reply.code(200).send({ lead_id: existing.lead_id, duplicate: true })
     }
-    const admission = await reserveApiExtraction(db, {businessId,userId:auth.user.id,sessionId:auth.sessionId,operation:'qualify',eventKey,payloadHash:hash})
+    const admission = await reserveApiExtraction(db, {businessId,userId:auth.user.id,sessionId:auth.sessionId,operation:'qualify',eventKey,payloadHash:hash,trialScope,tokens:matchesTrialScope(trialScope,businessId)?estimateQualificationReservation(message):null})
     if (admission.status !== 200) {
       if (admission.retryAfter) reply.header('Retry-After', String(admission.retryAfter))
       return reply.code(admission.status).send({error:admission.error})
@@ -303,7 +305,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
       return reply.code(409).send({ error: 'Idempotency key conflict' })
     }
     // Never overwrite previously known budget/timeline with an absent extraction.
-    const admission = await reserveApiExtraction(db, {businessId,userId:auth.user.id,sessionId:auth.sessionId,operation:'inbound',eventKey,payloadHash:hash,leadId})
+    const admission = await reserveApiExtraction(db, {businessId,userId:auth.user.id,sessionId:auth.sessionId,operation:'inbound',eventKey,payloadHash:hash,leadId,trialScope,tokens:matchesTrialScope(trialScope,businessId)?estimateQualificationReservation(message):null})
     if (admission.status !== 200) {
       if (admission.retryAfter) reply.header('Retry-After', String(admission.retryAfter))
       return reply.code(admission.status).send({error:admission.error})
@@ -346,7 +348,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
     })
   })
 
-  if (env.NODE_ENV !== 'production') {
+  if (env.NODE_ENV !== 'production' && trialScope===null) {
     fastify.post('/test-agent', {
       preHandler: requireDevKey, schema: { body: messageSchema }
     }, async request => extract(request.body.message))
