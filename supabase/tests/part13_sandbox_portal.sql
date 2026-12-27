@@ -4,7 +4,7 @@ insert into auth.users(id,email,email_confirmed_at) values ('a0000000-0000-0000-
 insert into public.businesses(id,name) values ('b0000000-0000-0000-0000-000000000001','Sandbox A'),('b0000000-0000-0000-0000-000000000002','Sandbox B');
 insert into public.business_memberships(business_id,user_id,role) values ('b0000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001','owner'),('b0000000-0000-0000-0000-000000000002','a0000000-0000-0000-0000-000000000002','owner');
 insert into auth.sessions(id,user_id,not_after) values ('c0000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001',null),('c0000000-0000-0000-0000-000000000002','a0000000-0000-0000-0000-000000000002',null);
-do $
+do $$
 declare a uuid:='d0000000-0000-0000-0000-000000000001'; b uuid:='d0000000-0000-0000-0000-000000000002';
  p text:='pri_'||repeat('a',26); t text:='txn_'||repeat('b',26); t2 text:='txn_'||repeat('d',26);
  e text:='evt_'||repeat('c',26); e2 text:='evt_'||repeat('e',26); e3 text:='evt_'||repeat('f',26);
@@ -53,5 +53,5 @@ begin
  insert into public.business_memberships(business_id,user_id,role) values('b0000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001','owner');
  delete from auth.sessions where id='c0000000-0000-0000-0000-000000000001';
  if public.lookup_sandbox_portal_customer('b0000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001','c0000000-0000-0000-0000-000000000001') is not null then raise exception 'Revoked session accepted'; end if;
-end $;
+end $$;
 rollback;
