@@ -4,6 +4,7 @@ import { receiveSandboxEvent } from './src/services/paddleSandboxEvents.js'
 import { reconcileSandboxInitialPayment, reconciliationEnabled } from './src/services/paddleSandboxSettlement.js'
 import { observeSandboxSubscription, lifecycleEnabled } from './src/services/paddleSandboxLifecycle.js'
 import { paymentReviewEnabled, reviewSandboxPaymentBatch } from './src/services/paddleSandboxPaymentReview.js'
+import { extractWithTrialReceipt } from './src/services/trialUsageReceipt.js'
 import { reserveApiExtraction } from './src/services/apiExtractionAdmission.js'
 import { trialAdmissionScope, matchesTrialScope } from './src/services/trialAdmission.js'
 import { verifyActiveSession } from './src/services/activeSession.js'
@@ -199,7 +200,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
       return reply.code(200).send({lead_id:replay.data.lead_id,duplicate:true})
     }
     if (admission.admitted !== true) return reply.code(503).send({error:'Request admission unavailable'})
-    const qualification = await extract(message)
+    const qualification = matchesTrialScope(trialScope,businessId)?await extractWithTrialReceipt(extract,message,db,{businessId,operation:'qualify',eventKey}):await extract(message)
     try {
       const authorizedDb = {from: db.from.bind(db), rpc: (rpcName, args) => {
         if (rpcName !== 'create_qualified_lead') throw new Error('Unexpected persistence RPC')
@@ -311,7 +312,7 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
       return reply.code(admission.status).send({error:admission.error})
     }
     if (admission.admitted !== true && admission.completed !== true) return reply.code(503).send({error:'Request admission unavailable'})
-    const qualification = admission.completed ? { budget: null, timeline: null } : await extract(message)
+    const qualification = admission.completed ? { budget: null, timeline: null } : matchesTrialScope(trialScope,businessId)?await extractWithTrialReceipt(extract,message,db,{businessId,operation:'inbound',eventKey}):await extract(message)
     const { data, error } = await db.rpc('append_assess_and_reply_inbound_message_authorized', {
       p_user_id: auth.user.id,
       p_session_id: auth.sessionId,

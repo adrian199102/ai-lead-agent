@@ -27,7 +27,7 @@ export function estimateQualificationReservation(message) {
  return messages.reduce((sum,item)=>sum+Buffer.byteLength(item.role,'utf8')+Buffer.byteLength(item.content,'utf8'),128)+completionSettings().max_completion_tokens
 }
 
-export async function qualificationAgent(message, {client} = {}) {
+export async function qualificationAgent(message, {client,onUsage} = {}) {
   // The selected budget band is supplied explicitly by the customer-facing form.
   // Preserve it as a category, not a falsely precise numeric amount.
   const explicitBand = message.match(/my estimated budget range is ((?:USD|EUR|GBP|PHP|SGD|AUD|CAD|JPY|INR) (?:Below )?[^.\\n]+?)(?=\\.(?:\\s|$)|$)/i)
@@ -39,6 +39,7 @@ export async function qualificationAgent(message, {client} = {}) {
     ...completionSettings(),
     messages: qualificationMessages(message),
   }, completionOptions)
+  if(onUsage)onUsage(completion.usage??null)
   if (completion.choices[0]?.finish_reason !== 'stop') throw new Error('Incomplete extraction')
 
   const raw = completion.choices[0]?.message?.content

@@ -25,6 +25,8 @@ on:
       - 'supabase/tests/part13_preview_trial_admission.sql'
       - 'supabase/drafts/part13_billing_status.sql'
       - 'supabase/tests/part13_billing_status.sql'
+      - 'supabase/drafts/part13_trial_usage_receipts.sql'
+      - 'supabase/tests/part13_trial_usage_receipts.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -210,5 +212,15 @@ jobs:
           set -euo pipefail
           test "$PGHOST" = localhost
           test "$PGDATABASE" = bootstrap_rehearsal
-          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_billing_status.sql
+          cmp supabase/drafts/part13_billing_status.sql supabase/migrations/20261227113243_part13_billing_status.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227113243_part13_billing_status.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_billing_status.sql
+
+      - name: Rehearse provider usage receipts and fail-closed trial settlement
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = localhost
+          test "$PGDATABASE" = bootstrap_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_trial_usage_receipts.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_usage_receipts.sql
