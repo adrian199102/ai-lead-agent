@@ -3,6 +3,7 @@ import { startSandboxCheckout, resumeSandboxCheckout, sandboxPreview } from './s
 import { receiveSandboxEvent } from './src/services/paddleSandboxEvents.js'
 import { reconcileSandboxInitialPayment, reconciliationEnabled } from './src/services/paddleSandboxSettlement.js'
 import { observeSandboxSubscription, lifecycleEnabled } from './src/services/paddleSandboxLifecycle.js'
+import { paymentReviewEnabled, reviewSandboxPaymentBatch } from './src/services/paddleSandboxPaymentReview.js'
 import { reserveApiExtraction } from './src/services/apiExtractionAdmission.js'
 import { verifyActiveSession } from './src/services/activeSession.js'
 import { fileURLToPath } from 'node:url'
@@ -97,6 +98,17 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
     const auth=await billingOwner(request,reply)
     if(reply.sent)return
     const result=await observeSandboxSubscription({db,env,businessId:request.body.business_id,eventId:request.body.event_id,fetchImpl:paddleFetch,
+      reauthorize:async()=>{const next=await billingOwner(request,reply);return !reply.sent&&next?.user?.id===auth.user.id&&next?.sessionId===auth.sessionId}})
+    if(reply.sent)return
+    return reply.code(result.status).send({result:result.result})
+  })
+  // Explicitly opt-in QA owner payment evidence review, never a subscription grant.
+  fastify.post('/v1/billing/sandbox/payment-review',{schema:{body:{type:'object',additionalProperties:false,required:['business_id','event_id','operation'],properties:{business_id:{type:'string',format:'uuid'},event_id:{type:'string',pattern:'^evt_[a-z0-9]{26}$'},operation:{type:'string',enum:['adjustments','renewal_and_adjustments']}}}}},async(request,reply)=>{
+    reply.header('Cache-Control','no-store')
+    if(!paymentReviewEnabled(env)||request.body.business_id!==env.PADDLE_SANDBOX_QA_BUSINESS_ID)return reply.code(404).send({error:'Not found'})
+    const auth=await billingOwner(request,reply)
+    if(reply.sent)return
+    const result=await reviewSandboxPaymentBatch({db,env,businessId:request.body.business_id,eventId:request.body.event_id,operation:request.body.operation,fetchImpl:paddleFetch,
       reauthorize:async()=>{const next=await billingOwner(request,reply);return !reply.sent&&next?.user?.id===auth.user.id&&next?.sessionId===auth.sessionId}})
     if(reply.sent)return
     return reply.code(result.status).send({result:result.result})

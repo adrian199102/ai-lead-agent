@@ -3,12 +3,12 @@ import { verifySandboxRenewal,verifySandboxAdjustmentReview } from './paddleSand
 const DEV='https://rrpglnllrdvculbslxnn.supabase.co'
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const eventPattern=/^evt_[a-z0-9]{26}$/
-const enabled=env=>env&&sandboxPreview(env)&&env.SUPABASE_URL===DEV&&env.PADDLE_SANDBOX_PAYMENT_REVIEW_ENABLED==='true'&&uuid.test(env.PADDLE_SANDBOX_QA_BUSINESS_ID??'')
+export const paymentReviewEnabled=env=>env&&sandboxPreview(env)&&env.SUPABASE_URL===DEV&&env.PADDLE_SANDBOX_PAYMENT_REVIEW_ENABLED==='true'&&uuid.test(env.PADDLE_SANDBOX_QA_BUSINESS_ID??'')
 const respond=(status,result)=>({status,result})
 /** Trusted future QA owner entry point; no public route or automatic worker.
  * Must be called only after owner authorization and with a fresh recheck. */
 export async function reviewSandboxPayment({db,env,businessId,eventId,operation,reauthorize,fetchImpl=fetch,nowMs=Date.now()}){
- if(!enabled(env)||businessId!==env.PADDLE_SANDBOX_QA_BUSINESS_ID)return respond(404,'unavailable')
+ if(!paymentReviewEnabled(env)||businessId!==env.PADDLE_SANDBOX_QA_BUSINESS_ID)return respond(404,'unavailable')
  if(!eventPattern.test(eventId??'')||!['renewal','adjustments'].includes(operation)||typeof reauthorize!=='function')return respond(400,'invalid')
  const renewal=operation==='renewal'
  try{
@@ -27,4 +27,19 @@ export async function reviewSandboxPayment({db,env,businessId,eventId,operation,
   if(['gap','conflict','invalid','unlinked'].includes(saved.data))return respond(409,'unverified')
   return respond(503,'unavailable')
  }catch{return respond(503,'unavailable')}
+}
+
+/** At most two sequential read-only provider reviews of one ordinary event.
+ * Partial success is explicit; no automatic retry, entitlement or payment. */
+export async function reviewSandboxPaymentBatch(args,review=reviewSandboxPayment){
+ if(!paymentReviewEnabled(args.env)||args.businessId!==args.env.PADDLE_SANDBOX_QA_BUSINESS_ID)return respond(404,'unavailable')
+ if(!eventPattern.test(args.eventId??'')||!['adjustments','renewal_and_adjustments'].includes(args.operation)||typeof args.reauthorize!=='function')return respond(400,'invalid')
+ if(args.operation==='adjustments')return review({...args,operation:'adjustments'})
+ const renewal=await review({...args,operation:'renewal'})
+ if(renewal.status!==200)return renewal
+ // A successful renewal evidence record is durable even if adjustment review
+ // cannot finish. Never represent partial progress as successful coverage.
+ const adjustments=await review({...args,operation:'adjustments'})
+ if(adjustments.status!==200)return respond(adjustments.status,'partial')
+ return respond(200,'reviewed')
 }

@@ -19,6 +19,8 @@ on:
       - 'supabase/tests/part13_subscription_observation.sql'
       - 'supabase/drafts/part13_renewal_adjustment_evidence.sql'
       - 'supabase/tests/part13_renewal_adjustment_evidence.sql'
+      - 'supabase/drafts/part13_trial_usage_budget.sql'
+      - 'supabase/tests/part13_trial_usage_budget*.sql'
       - 'supabase/production-bootstrap/**'
       - 'supabase/migrations/**'
 permissions:
@@ -164,3 +166,25 @@ jobs:
           cmp supabase/drafts/part13_renewal_adjustment_evidence.sql supabase/migrations/20261222122222_part13_renewal_adjustment_evidence.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261222122222_part13_renewal_adjustment_evidence.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_renewal_adjustment_evidence.sql
+
+      - name: Rehearse atomic shared trial model budget candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = localhost
+          test "$PGDATABASE" = bootstrap_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_trial_usage_budget.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_usage_budget.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_usage_budget_race.sql
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          psql -X -qAt -v ON_ERROR_STOP=1 -c "select private.reserve_trial_model_budget('b0000000-0000-0000-0000-000000000021','ice','race-a',75)" > "$tmp/a" &
+          first=$!
+          psql -X -qAt -v ON_ERROR_STOP=1 -c "select private.reserve_trial_model_budget('b0000000-0000-0000-0000-000000000021','inbound','race-b',75)" > "$tmp/b" &
+          second=$!
+          wait "$first"
+          wait "$second"
+          cat "$tmp/a" "$tmp/b" | sort > "$tmp/actual"
+          printf 'limit\nreserved\n' > "$tmp/expected"
+          diff -u "$tmp/expected" "$tmp/actual"
+          test "$(psql -X -qAt -v ON_ERROR_STOP=1 -c "select count(*)||':'||sum(reserved_tokens) from private.billing_trial_usage_reservations where business_id='b0000000-0000-0000-0000-000000000021'")" = '1:75'
