@@ -173,7 +173,8 @@ jobs:
           set -euo pipefail
           test "$PGHOST" = localhost
           test "$PGDATABASE" = bootstrap_rehearsal
-          psql -X -v ON_ERROR_STOP=1 -f supabase/drafts/part13_trial_usage_budget.sql
+          cmp supabase/drafts/part13_trial_usage_budget.sql supabase/migrations/20261227105802_part13_trial_usage_budget.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227105802_part13_trial_usage_budget.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_usage_budget.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_usage_budget_race.sql
           tmp="$(mktemp -d)"
