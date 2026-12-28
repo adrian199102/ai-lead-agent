@@ -14,3 +14,29 @@ test('paid: inactive, unknown or delinquent subscriptions cannot incur model cos
 test('billing: malformed or missing records fail closed', () => {
   for (const record of [null, { ...period, usage: -1 }, { ...period, limit: 0 }, { ...period, usage: '0' }, { ...period, periodEndsAt: 'invalid' }, { ...period, periodStartsAt: period.periodEndsAt }]) assert.equal(evaluate(record, now).reason, 'billing_unavailable')
 })
+
+test('billing diagnostics and payment coverage are not trusted entitlement records', () => {
+  for (const record of [
+    { sandbox_payment_status: 'payment_covered_candidate', access_granted: false },
+    { ...period, status: 'payment_covered_candidate' },
+    { ...period, status: 'subscription_unverified' },
+    { ...period, status: 'adjustment_hold' }
+  ]) assert.equal(evaluate(record, now).allowBillableWork, false)
+})
+test('malformed numeric and time boundaries fail closed without coercion', () => {
+  for (const record of [
+    { ...period, usage: Number.MAX_SAFE_INTEGER + 1 },
+    { ...period, limit: Number.MAX_SAFE_INTEGER + 1 },
+    { ...period, usage: 1.5 },
+    { ...period, limit: Infinity },
+    { ...period, periodStartsAt: null },
+    { ...period, periodEndsAt: 1800000000000 }
+  ]) assert.equal(evaluate(record, now).allowBillableWork, false)
+  for (const time of [NaN, Infinity, String(now)]) assert.equal(evaluate(period, time).allowBillableWork, false)
+})
+test('pure paid candidate requires both an active period and remaining budget', () => {
+  const paid = { ...period, status: 'active' }
+  assert.equal(evaluate(paid, Date.parse(paid.periodStartsAt)).allowBillableWork, true)
+  assert.equal(evaluate(paid, Date.parse(paid.periodEndsAt)).allowBillableWork, false)
+  assert.equal(evaluate({ ...paid, usage: paid.limit }, now).allowBillableWork, false)
+})

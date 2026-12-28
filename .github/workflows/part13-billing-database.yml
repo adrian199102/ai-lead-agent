@@ -215,3 +215,28 @@ jobs:
           cmp supabase/drafts/part13_sandbox_portal.sql supabase/migrations/20261227115921_part13_sandbox_portal.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261227115921_part13_sandbox_portal.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_sandbox_portal.sql
+
+      - name: Rehearse post-receipt concurrency and eligibility boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = localhost
+          test "$PGDATABASE" = bootstrap_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_receipt_race_setup.sql
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          race() {
+            psql -X -qAt -v ON_ERROR_STOP=1 -c "begin; $1; select pg_sleep(0.2); commit" > "$tmp/a" &
+            first=$!
+            psql -X -qAt -v ON_ERROR_STOP=1 -c "begin; $2; select pg_sleep(0.2); commit" > "$tmp/b" &
+            second=$!
+            wait "$first"
+            wait "$second"
+            cat "$tmp/a" "$tmp/b" | sed '/^$/d' | LC_ALL=C sort > "$tmp/actual"
+            printf '%s\n' "$3" "$4" | LC_ALL=C sort > "$tmp/expected"
+            diff -u "$tmp/expected" "$tmp/actual"
+          }
+          race "select private.reserve_trial_model_budget('b0000000-0000-0000-0000-000000000071','ice','next-a',30)" "select private.reserve_trial_model_budget('b0000000-0000-0000-0000-000000000071','inbound','next-b',30)" reserved usage_review_required
+          race "select public.record_trial_api_usage('b0000000-0000-0000-0000-000000000072','qualify','first',21)" "select private.reserve_trial_model_budget('b0000000-0000-0000-0000-000000000072','ice','next',1)" overrun usage_review_required
+          race "select public.record_trial_api_usage('b0000000-0000-0000-0000-000000000073','qualify','first',10)" "select public.record_trial_api_usage('b0000000-0000-0000-0000-000000000073','qualify','first',11)" duplicate conflict
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_receipt_race_assert.sql
