@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {reviewSandboxPayment} from '../src/services/paddleSandboxPaymentReview.js'
+import {reviewSandboxPayment,reviewSandboxPaymentBatch} from '../src/services/paddleSandboxPaymentReview.js'
 const id=(prefix,c)=>prefix+'_'+c.repeat(26)
 const link={event_id:id('evt','a'),business_id:'11111111-1111-4111-8111-111111111111',attempt_id:'22222222-2222-4222-8222-222222222222',transaction_id:id('txn','b'),subscription_id:id('sub','c'),customer_id:id('ctm','d'),price_id:id('pri','e')}
 const env={VERCEL:'1',VERCEL_ENV:'preview',PADDLE_ENVIRONMENT:'sandbox',SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_QA_BUSINESS_ID:link.business_id,PADDLE_API_KEY:'pdl_sdbx_apikey_synthetic',PADDLE_STARTER_PRICE_ID:link.price_id}
@@ -41,4 +41,35 @@ test('unlinked, duplicate, gap and conflict outcomes fail safely',async()=>{
  for(const [data,status] of [[null,404],['duplicate',200],['gap',409],['conflict',409],['unexpected',503]]){
   const {result}=setup('renewal',{db:{rpc:async(name)=>name.startsWith('lookup_')?{data:data===null?null:link}:{data}}});assert.equal((await result).status,status)
  }
+})
+
+test('two paid-tenant candidate lookup cannot substitute provider customer or subscription',async()=>{
+ for(const foreign of [{subscription_id:id('sub','z')},{customer_id:id('ctm','z')}]) {
+  let writes=0,reads=0
+  const result=await reviewSandboxPayment({env:config,businessId:link.business_id,eventId:link.event_id,operation:'renewal',nowMs,
+   db:{rpc:async name=>{if(name.startsWith('lookup_'))return {data:link};writes++;return {data:'recorded'}}},
+   fetchImpl:async()=>{reads++;return {ok:true,json:async()=>({data:{...tx(),...foreign}})}} ,
+   reauthorize:async()=>true})
+  assert.deepEqual(result,{status:409,result:'unverified'});assert.equal(reads,1);assert.equal(writes,0)
+ }
+})
+test('combined review uses real verifier pipeline, preserves reduced refund evidence only',async()=>{
+ const calls=[],writes=[]
+ const result=await reviewSandboxPaymentBatch({env:config,businessId:link.business_id,eventId:link.event_id,operation:'renewal_and_adjustments',nowMs,
+  db:{rpc:async(name,args)=>{calls.push(name);if(name.startsWith('lookup_'))return {data:link};writes.push(args);return {data:'recorded'}}},
+  fetchImpl:async(url,options)=>{assert.equal(options.method,'GET');assert.equal(options.redirect,'error');calls.push('provider');return {ok:true,json:async()=>url.includes('/transactions/')?{data:tx()}:{data:[adj()],meta:{pagination:{has_more:false}}}}},
+  reauthorize:async()=>{calls.push('auth');return true}})
+ assert.deepEqual(result,{status:200,result:'reviewed'})
+ assert.deepEqual(calls,['lookup_sandbox_renewal_event','provider','auth','record_sandbox_renewal_evidence','lookup_sandbox_adjustment_review','provider','auth','record_sandbox_adjustment_review'])
+ assert.equal(writes.length,2);assert.deepEqual(writes[1].p_adjustments,[{id:adj().id,action:'refund',status:'approved',type:'partial'}])
+ assert.equal(writes[0].p_business_id,link.business_id);assert.equal(writes[1].p_business_id,link.business_id)
+})
+test('revocation between real combined review stages is partial, never retries or writes adjustment',async()=>{
+ let checks=0,requests=0;const writes=[]
+ const result=await reviewSandboxPaymentBatch({env:config,businessId:link.business_id,eventId:link.event_id,operation:'renewal_and_adjustments',nowMs,
+  db:{rpc:async(name)=>{if(name.startsWith('lookup_'))return {data:link};writes.push(name);return {data:'recorded'}}},
+  fetchImpl:async(url)=>{requests++;return {ok:true,json:async()=>url.includes('/transactions/')?{data:tx()}:{data:[],meta:{pagination:{has_more:false}}}}},
+  reauthorize:async()=>++checks===1})
+ assert.deepEqual(result,{status:403,result:'partial'})
+ assert.deepEqual(writes,['record_sandbox_renewal_evidence']);assert.equal(requests,2);assert.equal(checks,2)
 })

@@ -240,3 +240,11 @@ jobs:
           race "select public.record_trial_api_usage('b0000000-0000-0000-0000-000000000072','qualify','first',21)" "select private.reserve_trial_model_budget('b0000000-0000-0000-0000-000000000072','ice','next',1)" overrun usage_review_required
           race "select public.record_trial_api_usage('b0000000-0000-0000-0000-000000000073','qualify','first',10)" "select public.record_trial_api_usage('b0000000-0000-0000-0000-000000000073','qualify','first',11)" duplicate conflict
           psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_trial_receipt_race_assert.sql
+
+      - name: Rehearse two paid-evidence tenant lifecycle isolation and diagnostic-only coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = localhost
+          test "$PGDATABASE" = bootstrap_rehearsal
+          psql -X -v ON_ERROR_STOP=1 -f supabase/tests/part13_lifecycle_isolation.sql
