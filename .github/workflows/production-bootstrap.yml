@@ -98,3 +98,25 @@ jobs:
           psql -X -qAt -v ON_ERROR_STOP=1 -c "select p.proname||'('||pg_get_function_identity_arguments(p.oid)||')',has_function_privilege('anon',p.oid,'EXECUTE'),has_function_privilege('authenticated',p.oid,'EXECUTE'),has_function_privilege('service_role',p.oid,'EXECUTE') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'" | LC_ALL=C sort > /tmp/actual-acl.txt
           diff -u supabase/production-bootstrap/expected-public-function-acl.txt /tmp/actual-acl.txt
           diff -u supabase/production-bootstrap/expected-catalog.txt /tmp/actual-catalog.txt
+
+      - name: Verify and rehearse all 12 archived Part 13 migrations without fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = localhost
+          test "$PGDATABASE" = bootstrap_rehearsal
+          test "$(wc -l < supabase/production-bootstrap/part13-manifest.tsv)" -eq 12
+          previous=20261217111611
+          while IFS=$'\t' read -r version hash file; do
+            [[ "$version" =~ ^[0-9]{14}$ && "$version" > "$previous" ]]
+            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$file" =~ ^supabase/migrations/${version}_part13_[a-z_]+\.sql$ ]]
+            printf '%s  %s\n' "$hash" "$file" | sha256sum --check --strict
+            previous="$version"
+          done < supabase/production-bootstrap/part13-manifest.tsv
+          test "$previous" = 20261227115921
+          while IFS=$'\t' read -r version hash file; do
+            echo "Rehearsing archived development version $version on disposable CI"
+            psql -X -v ON_ERROR_STOP=1 -f "$file"
+          done < supabase/production-bootstrap/part13-manifest.tsv
+          psql -X -v ON_ERROR_STOP=1 -f supabase/production-bootstrap/part13-release-catalog.sql
