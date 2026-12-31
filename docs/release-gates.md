@@ -77,3 +77,7 @@ Development-only read-only advisor observed 0 ERROR, 17 authenticated SECURITY D
 | Production | HOLD; separate pinned authorization and verification of actual target-specific migration ledger, isolated environment, operational controls, pilot scope and promotion. No automatic January 1 launch. |
 
 If approvals do not arrive before January 1, report verified code/CI and specific remaining gates separately; keep deployment/activation on HOLD. Resume from current remote HEAD, not a historical approved SHA.
+
+### December 31 — mandatory dependency audit regression
+- On the webhook hardening commit `2d13c249b96888504c79e40e0b2158cd1e1f3516`, both Node qualification workflows passed; both frontend builds stopped at the mandatory npm audit before lint/build. The reported high-severity advisory range is ws 8.0.0–8.23.3 (four DoS advisories). No frontend source was changed by that commit. Do not bypass the security audit.
+- Targeted `npm update ws --package-lock-only --ignore-scripts --no-audit` resolved 8.23.4 within the existing Supabase realtime dependency range ^8.18.2. Verified npm registry integrity and that only node_modules/ws changed semantically. Preserved original lockfile line endings and all other pins; `npm audit --package-lock-only --audit-level=high` returned zero vulnerabilities locally. Pinned CI must verify clean install, mandatory audit and frontend build. No package manifest, provider or hosted configuration changes.
