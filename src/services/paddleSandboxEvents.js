@@ -2,7 +2,8 @@ import { verifyPaddleWebhookSignature } from './paddleWebhookSignature.js'
 import { sandboxPreview } from './paddleSandboxCheckout.js'
 const events=new Set(['transaction.completed','transaction.payment_failed','transaction.past_due','transaction.canceled','subscription.created','subscription.activated','subscription.updated','subscription.past_due','subscription.paused','subscription.resumed','subscription.canceled','subscription.trialing','adjustment.created','adjustment.updated'])
 export async function receiveSandboxEvent({db,env,rawBody,signature,nowMs=Date.now()}) {
-  if(!sandboxPreview(env)||env.PADDLE_SANDBOX_WEBHOOK_ENABLED!=='true'||!env.PADDLE_SANDBOX_WEBHOOK_SECRET) return {status:404}
+  // Match the exact development project gate on the other sandbox billing routes.
+  if(!sandboxPreview(env)||env.SUPABASE_URL!=='https://rrpglnllrdvculbslxnn.supabase.co'||env.PADDLE_SANDBOX_WEBHOOK_ENABLED!=='true'||!env.PADDLE_SANDBOX_WEBHOOK_SECRET) return {status:404}
   if(!verifyPaddleWebhookSignature({rawBody,signature,secret:env.PADDLE_SANDBOX_WEBHOOK_SECRET,nowMs})) return {status:401}
   let event
   try {event=JSON.parse(rawBody.toString('utf8'))} catch {return {status:400}}

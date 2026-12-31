@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHmac} from 'node:crypto'
 import {buildApp} from '../server.js'
-const env={NODE_ENV:'test',VERCEL:'1',VERCEL_ENV:'preview',PADDLE_ENVIRONMENT:'sandbox',PADDLE_SANDBOX_WEBHOOK_ENABLED:'true',PADDLE_SANDBOX_WEBHOOK_SECRET:'synthetic-secret'}
+const env={NODE_ENV:'test',VERCEL:'1',VERCEL_ENV:'preview',PADDLE_ENVIRONMENT:'sandbox',SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_WEBHOOK_ENABLED:'true',PADDLE_SANDBOX_WEBHOOK_SECRET:'synthetic-secret'}
 test('sandbox checkout is off without opt-in and production billing is not available',async()=>{
  const db={auth:{getUser:()=>assert.fail('unexpected auth')}}
  const app=buildApp({db,env:{...env,VERCEL_ENV:'production'},paddleFetch:()=>assert.fail('unexpected provider')})
@@ -71,5 +71,20 @@ test('subscription observation stays QA-only, opt-in and authenticated',async()=
  for(const [candidate,business_id,status] of [[{...config,PADDLE_SANDBOX_LIFECYCLE_ENABLED:'false'},qa,404],[{...config,PADDLE_SANDBOX_QA_BUSINESS_ID:undefined},qa,404],[config,foreign,404],[{...config,VERCEL_ENV:'production'},qa,404],[{...config,PADDLE_ENVIRONMENT:'live'},qa,404],[{...config,SUPABASE_URL:'https://sxtqlsbdhwppusilpfyg.supabase.co'},qa,404],[config,qa,401]]){
   const app=buildApp({db:{auth:{getUser:()=>assert.fail('unexpected auth')},rpc:()=>assert.fail('unexpected rpc')},env:candidate,paddleFetch:()=>assert.fail('unexpected provider')})
   try{const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/subscription/observe',payload:{business_id,event_id:'evt_'+'a'.repeat(26)}});assert.equal(res.statusCode,status,res.body)}finally{await app.close()}
+ }
+})
+
+test('signed webhook rejects missing or foreign database and disabled Preview configurations before RPC',async()=>{
+ const raw=JSON.stringify({event_id:'evt_'+'a'.repeat(26),event_type:'transaction.completed',occurred_at:'2026-12-21T00:00:00Z',data:{id:'txn_'+'b'.repeat(26)}})
+ const ts=Math.floor(Date.now()/1000)
+ const sig='ts='+ts+';h1='+createHmac('sha256',env.PADDLE_SANDBOX_WEBHOOK_SECRET).update(ts+':').update(raw).digest('hex')
+ for(const patch of [{SUPABASE_URL:undefined},{SUPABASE_URL:'https://other-project.supabase.co'},{VERCEL_ENV:'production'},{PADDLE_ENVIRONMENT:'live'},{PADDLE_SANDBOX_WEBHOOK_ENABLED:'false'}]){
+  let calls=0
+  const app=buildApp({db:{rpc:async()=>{calls++;return {data:'recorded'}}},env:{...env,...patch}})
+  try{
+   const res=await app.inject({method:'POST',url:'/v1/billing/sandbox/webhook',headers:{'content-type':'application/json','paddle-signature':sig},payload:raw})
+   assert.equal(res.statusCode,404)
+   assert.equal(calls,0)
+  }finally{await app.close()}
  }
 })

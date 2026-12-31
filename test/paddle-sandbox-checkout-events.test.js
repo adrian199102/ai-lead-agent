@@ -5,7 +5,7 @@ import {startSandboxCheckout} from '../src/services/paddleSandboxCheckout.js'
 import {receiveSandboxEvent} from '../src/services/paddleSandboxEvents.js'
 const price='pri_'+'a'.repeat(26),product='pro_'+'b'.repeat(26),txn='txn_'+'c'.repeat(26),event='evt_'+'d'.repeat(26)
 const business='11111111-1111-4111-8111-111111111111',user='22222222-2222-4222-8222-222222222222',session='33333333-3333-4333-8333-333333333333',id='44444444-4444-4444-8444-444444444444'
-const env={VERCEL:'1',VERCEL_ENV:'preview',PADDLE_ENVIRONMENT:'sandbox',PADDLE_API_KEY:'pdl_sdbx_apikey_fake',PADDLE_STARTER_PRICE_ID:price,PADDLE_SANDBOX_CHECKOUT_ENABLED:'true',PADDLE_SANDBOX_WEBHOOK_ENABLED:'true',PADDLE_SANDBOX_WEBHOOK_SECRET:'synthetic-secret'}
+const env={VERCEL:'1',VERCEL_ENV:'preview',PADDLE_ENVIRONMENT:'sandbox',PADDLE_API_KEY:'pdl_sdbx_apikey_fake',PADDLE_STARTER_PRICE_ID:price,PADDLE_SANDBOX_CHECKOUT_ENABLED:'true',SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co',PADDLE_SANDBOX_WEBHOOK_ENABLED:'true',PADDLE_SANDBOX_WEBHOOK_SECRET:'synthetic-secret'}
 const auth={status:200,user:{id:user},sessionId:session}
 const catalog={id:price,product_id:product,status:'active',type:'standard',product:{id:product,status:'active',tax_category:'saas'},unit_price:{currency_code:'USD',amount:'2900'},billing_cycle:{interval:'month',frequency:1},trial_period:null,quantity:{minimum:1,maximum:1},unit_price_overrides:[]}
 const provider={id:txn,status:'draft',collection_mode:'automatic',currency_code:'USD',custom_data:{checkout_attempt_id:id},customer_id:null,subscription_id:null,discount_id:null,items:[{price:{id:price},quantity:1}]}
@@ -64,4 +64,23 @@ test('webhook DB conflict or error rejects delivery for reconciliation',async()=
  const rawBody=Buffer.from(JSON.stringify(payload));for(const result of [{data:'conflict'},{error:{message:'secret'}}]){
   assert.deepEqual(await receiveSandboxEvent({db:{rpc:async()=>result},env,rawBody,signature:sign(rawBody),nowMs}),{status:503})
  }
+})
+
+test('valid signatures cannot admit billing events outside the exact development Preview',async()=>{
+ const rawBody=Buffer.from(JSON.stringify(payload));let calls=0
+ const db={rpc:async()=>{calls++;return {data:'recorded'}}}
+ const opts={db,rawBody,signature:sign(rawBody),nowMs}
+ for(const patch of [
+  {SUPABASE_URL:undefined},{SUPABASE_URL:''},{SUPABASE_URL:'https://other-project.supabase.co'},
+  {SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co.example.invalid'},
+  {SUPABASE_URL:'https://rrpglnllrdvculbslxnn.supabase.co/'},
+  {VERCEL_ENV:'production'},{VERCEL:undefined},{PADDLE_ENVIRONMENT:'live'},
+  {PADDLE_SANDBOX_WEBHOOK_ENABLED:undefined},{PADDLE_SANDBOX_WEBHOOK_ENABLED:'false'},
+  {PADDLE_SANDBOX_WEBHOOK_SECRET:undefined}
+ ]){
+  assert.deepEqual(await receiveSandboxEvent({...opts,env:{...env,...patch}}),{status:404})
+ }
+ assert.equal(calls,0)
+ assert.equal((await receiveSandboxEvent({...opts,env})).status,200)
+ assert.equal(calls,1)
 })
