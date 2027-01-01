@@ -147,12 +147,14 @@ export function buildApp({ extract = qualificationAgent, db, env = process.env, 
   },async(request,reply)=>{
     const secret=env.CONVERSATION_INTERNAL_SECRET
     const supplied=request.headers['x-conversation-secret']
-    if(env.INTELLIGENT_CONVERSATION_ENABLED!=='true'||!secret||secret.length<32) return reply.code(503).send({error:'Chat unavailable'})
+    // The HTTP engine must never fall back to unguarded model dispatch. Missing or
+    // malformed configuration is unavailable, not a legacy-mode opt-in.
+    if(env.INTELLIGENT_CONVERSATION_ENABLED!=='true'||env.ICE_GUARDRAILS_ENABLED!=='true'||!secret||secret.length<32) return reply.code(503).send({error:'Chat unavailable'})
     if(typeof supplied!=='string'||!timingSafeEqual(createHash('sha256').update(secret).digest(),createHash('sha256').update(supplied).digest())) return reply.code(401).send({error:'Unauthorized'})
     const {widget_id,token,event_key,message}=request.body
     if(!message.trim()) return reply.code(400).send({error:'Invalid message'})
     try{
-      const result=await orchestrateConversation({widgetId:widget_id,tokenHash:createHash('sha256').update(token).digest('hex'),eventKey:event_key,message},{store:createConversationStore(db,{guardrailsEnabled:env.ICE_GUARDRAILS_ENABLED==='true',salesDecisionsEnabled:env.ICE_SALES_DECISIONS_ENABLED==='true',trialScope}),guardrailsEnabled:env.ICE_GUARDRAILS_ENABLED==='true'})
+      const result=await orchestrateConversation({widgetId:widget_id,tokenHash:createHash('sha256').update(token).digest('hex'),eventKey:event_key,message},{store:createConversationStore(db,{guardrailsEnabled:true,salesDecisionsEnabled:env.ICE_SALES_DECISIONS_ENABLED==='true',trialScope}),guardrailsEnabled:true})
       if(result.status==='busy') return reply.code(429).send({error:'Message processing; retry shortly'})
       return reply.header('Cache-Control','no-store').send({result:{out_lead_id:result.leadId,out_reply:result.reply,out_completeness:result.completeness,out_next_action:result.nextAction}})
     }catch(error){
