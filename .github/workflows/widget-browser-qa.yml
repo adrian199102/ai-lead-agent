@@ -1,0 +1,50 @@
+name: Widget browser QA
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/secure-lead-qualification]
+    paths:
+      - 'web/widget-drafts/**'
+      - 'scripts/widget-browser-ci.mjs'
+      - '.github/workflows/widget-browser-qa.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install pinned browser test dependency
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npm audit --audit-level=high
+          npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Prepare isolated HTTPS origins
+        run: |
+          echo '127.0.0.1 widget.example.test widget-qa.example.test' | sudo tee -a /etc/hosts
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout /tmp/widget-ca.key -out /tmp/widget-ca.crt -subj '/CN=Widget QA Root' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign'
+          openssl req -new -newkey rsa:2048 -nodes -keyout /tmp/widget-qa.key -out /tmp/widget-qa.csr -subj '/CN=widget.example.test'
+          printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:widget.example.test,DNS:widget-qa.example.test' > /tmp/widget-qa.ext
+          openssl x509 -req -in /tmp/widget-qa.csr -CA /tmp/widget-ca.crt -CAkey /tmp/widget-ca.key -CAcreateserial -days 1 -out /tmp/widget-qa.crt -extfile /tmp/widget-qa.ext
+          openssl verify -CAfile /tmp/widget-ca.crt -purpose sslserver -verify_hostname widget-qa.example.test /tmp/widget-qa.crt
+          sudo cp /tmp/widget-ca.crt /usr/local/share/ca-certificates/widget-qa.crt
+          sudo update-ca-certificates
+          mkdir -p "$HOME/.pki/nssdb"
+          sudo apt-get install -y libnss3-tools
+          certutil -N --empty-password -d sql:"$HOME/.pki/nssdb" || true
+          certutil -A -d sql:"$HOME/.pki/nssdb" -n widget-qa -t 'C,,' -i /tmp/widget-ca.crt
+      - name: Execute browser acceptance
+        env:
+          QA_BROWSER: ${{ matrix.browser }}
+          QA_TLS_KEY_FILE: /tmp/widget-qa.key
+          QA_TLS_CERT_FILE: /tmp/widget-qa.crt
+          QA_TLS_CA_FILE: /tmp/widget-ca.crt
+        run: node scripts/widget-browser-ci.mjs

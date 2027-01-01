@@ -1,0 +1,16 @@
+-- Candidate only. Requires active_session_validation.sql.
+create policy require_active_session on public.agent_runs as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.business_currency_settings as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.business_invitations as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.business_memberships as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.business_qualification_rules as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.businesses as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.human_follow_up_events as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.human_follow_ups as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.lead_state as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.leads as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.messages as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.qualification_assessments as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.qualification_review_events as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.sales_outcome_events as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
+create policy require_active_session on public.website_chat_widgets as restrictive for all to authenticated using ((select private.has_active_user_session())) with check ((select private.has_active_user_session()));
